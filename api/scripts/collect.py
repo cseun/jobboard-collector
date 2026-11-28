@@ -50,8 +50,9 @@ STOP_KNOWN = 5            # 이미 아는 공고가 연달아 이만큼 나오�
 MAX_PAGES = 5             # 키워드당 최대 쪽 수(안전장치)
 MAX_REQUESTS = 300        # 한 번 실행에 보낼 최대 요청 수(안전장치)
 IMAGE_TEXT_MAX = 150      # 본문 글자가 이만큼보다 적고 그림이 있으면 '이미지 공고'로 봄
-BODY_KEEP = 3000          # 저장할 본문 글자 수
+BODY_KEEP = 100000        # 원문 대조에 필요한 본문을 보존(초과 시 잘림 표시)
 AI_MODEL = "claude-haiku-5-5"      # 이미지 공고 읽기 모델(비용 때문에 Haiku. 바꾸려면 --ai-model)
+TEXT_AI_MODEL = "claude-haiku-5-5"
 KEYWORDS_FILE = Path(__file__).with_name("keywords.txt")
 
 
@@ -150,7 +151,7 @@ def quality_reason(p: dict, d: dict, comp: dict | None, live: dict | None, ref: 
     info = d.get("_detail")
     if not info or info.get("is_image"):
         return "상세 본문 없음 또는 이미지 전체 OCR 미완료"
-    sections = parse_sections(info.get("text") or "")
+    sections = d.get("_sections") or parse_sections(info.get("text") or "")
     if not sections.get("담당 업무") or not sections.get("필수"):
         return "업무·필수 항목 구분 실패"
     unrelated = unrelated_role_reason(p.get("title", ""), sections["담당 업무"])
@@ -185,6 +186,24 @@ def parse_detail(html: str) -> dict:
     text = re.sub(r"\n{3,}", "\n\n", box.get_text("\n", strip=True))
     m = re.search(r"접수기간\s*[:：]\s*(\d{4}-\d{2}-\d{2})", text)
     return {"text": text, "images": imgs, "start": m.group(1) if m else "", "is_image": len(text) < IMAGE_TEXT_MAX and bool(imgs)}
+
+
+def ai_read_text_sections(text: str, key: str, model: str = TEXT_AI_MODEL) -> dict:
+    """새 텍스트 공고 하나의 구역을 Haiku로 읽고 원문에 없는 항목은 버린다."""
+    fields = ("담당 업무", "필수", "우대", "전형 절차", "근무 위치", "급여")
+    prompt = ("채용공고 원문을 읽고 JSON 객체만 출력하세요. 키는 multiple_roles(참/거짓), 담당 업무, 필수, 우대, 전형 절차, 근무 위치, 급여입니다. "
+              "각 값은 원문에서 그대로 복사한 짧은 문자열의 배열입니다. 확실하지 않으면 빈 배열입니다. "
+              "여러 직무가 있으면 multiple_roles를 참으로 하고 직무별 항목 배열은 비우세요. 추정하거나 요약하지 마세요.\n\n원문:\n" + text[:BODY_KEEP])
+    response = ai_mod._call("anthropic", key, model, [{"role": "user", "text": prompt}], [], 2048)
+    data = ai_mod._parse_json(response["text"])
+    out = {}
+    if isinstance(data, dict) and data.get("multiple_roles") is not True:
+        for field in fields:
+            quotes = data.get(field)
+            if isinstance(quotes, list) and quotes and all(isinstance(q, str) and len(q.strip()) >= 4 and q in text for q in quotes):
+                out[field] = "\n".join(f"- {q}" for q in quotes)
+    return {"sections": out, "multiple_roles": isinstance(data, dict) and data.get("multiple_roles") is True,
+            "tokens_in": response.get("in") or 0, "tokens_out": response.get("out") or 0, "model": model}
 
 
 # ───────────────────────── 가져오기(네트워크) ─────────────────────────
@@ -519,6 +538,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
         fetch=None, ref: date | None = None, say=print, stop_known=STOP_KNOWN, max_pages=MAX_PAGES, ai_reader=None, record: bool = True,
         max_career: int = MAX_CAREER, exclude: list[str] | None = None, keep_grad: bool = False, sources: list[str] | None = None,
         judge: bool | None = None, judge_model: str = tj.JUDGE_MODEL, judge_max: int = JUDGE_MAX, judge_ask=None, watch: list[str] | None = None, watch_max: int = WATCH_MAX,
+        max_new: int = 0, ai_text: int = 0, ai_text_reader=None, senior_ai: bool = True,
         quality: bool = False) -> dict:
     """한 번 실행. 끝나면(실패해도) 수집 기록(collect_runs)에 한 줄을 남깁니다."""
     ref = ref or today_kst()
@@ -538,7 +558,8 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
     if record:
         with SessionLocal() as db:
             rec = CollectRun(day=ref.isoformat(), mode="저장" if apply else "미리보기", status="실행 중", keywords=len(keywords),
-                             options={"details": details, "ai_images": ai_images, "stop_known": stop_known, "max_pages": max_pages,
+                             options={"details": details, "ai_images": ai_images, "ai_text": ai_text, "max_new": max_new,
+                                     "stop_known": stop_known, "max_pages": max_pages,
                                      "max_career": max_career, "exclude_words": len(exclude or []), "keep_grad": keep_grad, "sources": sources, "title_judge": (apply if judge is None else judge)})
             db.add(rec)
             db.commit()
@@ -547,7 +568,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
     out: dict = {}
     try:
         out = _run(keywords, apply, details, ai_images, email, counted, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
-                   (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality)
+                   (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, max_new, ai_text, ai_text_reader, senior_ai)
         st["status"] = "차단으로 중단" if out.get("중단") else "완료"
         return out
     except Exception as e:
@@ -569,7 +590,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
                 r.saved_new, r.updated = out.get("저장한 새 공고", 0), out.get("기존 공고 갱신", 0)
                 r.detail_requests, r.detail_ok = cnt["detail"], out.get("상세 페이지 읽음", 0)
                 r.image_postings = out.get("이미지 공고", 0)
-                r.ai_reads = out.get("AI로 읽은 이미지 공고", 0)
+                r.ai_reads = out.get("AI로 읽은 이미지 공고", 0) + out.get("텍스트 AI 시도", 0)
                 ai = out.get("AI 사용") or {}
                 r.ai_model, r.ai_settings = ai.get("model"), ai.get("settings")
                 r.input_tokens, r.output_tokens, r.cost_usd = ai.get("tokens_in", 0), ai.get("tokens_out", 0), round(ai.get("cost_usd", 0.0), 4)
@@ -577,7 +598,8 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
 
 
 def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career=MAX_CAREER, exclude=None, keep_grad=False, sources=None,
-         judge=False, judge_model=tj.JUDGE_MODEL, judge_max=JUDGE_MAX, judge_ask=None, watch=None, watch_max=WATCH_MAX, quality=False) -> dict:
+         judge=False, judge_model=tj.JUDGE_MODEL, judge_max=JUDGE_MAX, judge_ask=None, watch=None, watch_max=WATCH_MAX, quality=False, max_new=0,
+         ai_text=0, ai_text_reader=None, senior_ai=True) -> dict:
     sources = sources or ["saramin"]
     with SessionLocal() as db:
         dropped = drop_cache(db)
@@ -602,7 +624,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
         say(f"  [관심기업] 추가 {sum(wr['회사별'].values())}건 {wr['회사별']}")
     cr["new"] = list(seen.values())
     st["blocked"] = cr["blocked"]
-    new = cr["new"]
+    new = cr["new"][:max_new] if max_new else cr["new"]
     jinfo, jrel, jdrops, jnotes = None, {}, {}, []
     if judge and new:                       # 제목으로 ○/△/× 판정 → ×는 저장하지 않음(저장할 때만 기억해 둠)
         try:
@@ -628,7 +650,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
     rows = [to_sheet_row(p, ref) for p in new]
     for p, d in zip(new, rows):
         d["_rel"] = jrel.get(pkey(p), "")
-    detail_done = ai_done = image_n = 0
+    detail_done = ai_done = image_n = text_ai_attempts = 0
     ai_use = {"model": None, "settings": None, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
     notes: list[str] = list(jnotes)
     if jinfo:
@@ -659,6 +681,22 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                 d["_live"] = jobkorea_status(html)
                 if info.get("is_image"):
                     image_n += 1
+                elif ai_text and text_ai_attempts < ai_text and info.get("text"):
+                    text_ai_attempts += 1
+                    try:
+                        key = key or (ai_text_reader and "test") or _ai_key(db, email)
+                        reviewed = (ai_text_reader or ai_read_text_sections)(info["text"], key)
+                        if reviewed.get("multiple_roles"):
+                            d["_multi_role"] = True
+                        if reviewed["sections"]:
+                            d["_sections"] = {**parse_sections(info["text"]), **reviewed["sections"]}
+                            d["_text_ai"] = reviewed
+                        ai_use["tokens_in"] += reviewed["tokens_in"]
+                        ai_use["tokens_out"] += reviewed["tokens_out"]
+                        ai_use["model"] = reviewed["model"]
+                        ai_use["cost_usd"] += (reviewed["tokens_in"] * 0.10 + reviewed["tokens_out"] * 0.50) / 1_000_000
+                    except Exception as e:
+                        notes.append(f"{p['company']}: 텍스트 AI 실패({type(e).__name__})")
                 continue
             if p.get("src") == "wanted":
                 try:
@@ -696,6 +734,22 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             if not d.get("posted") and info["start"]:
                 d["posted"] = info["start"]          # 목록에 등록일이 없으면 접수 시작일로 대신함
             if not info["is_image"]:
+                if ai_text and text_ai_attempts < ai_text and info.get("text"):
+                    text_ai_attempts += 1
+                    try:
+                        key = key or (ai_text_reader and "test") or _ai_key(db, email)
+                        reviewed = (ai_text_reader or ai_read_text_sections)(info["text"], key)
+                        if reviewed.get("multiple_roles"):
+                            d["_multi_role"] = True
+                        if reviewed["sections"]:
+                            d["_sections"] = {**parse_sections(info["text"]), **reviewed["sections"]}
+                            d["_text_ai"] = reviewed
+                        ai_use["tokens_in"] += reviewed["tokens_in"]
+                        ai_use["tokens_out"] += reviewed["tokens_out"]
+                        ai_use["model"] = reviewed["model"]
+                        ai_use["cost_usd"] += (reviewed["tokens_in"] * 0.10 + reviewed["tokens_out"] * 0.50) / 1_000_000
+                    except Exception as e:
+                        notes.append(f"{p['company']}: 텍스트 AI 실패({type(e).__name__})")
                 continue
             image_n += 1
             if not ai_images:
@@ -720,7 +774,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                 notes.append(f"{p['company']}: AI 읽기 실패 — {e}"[:200])
         flagged = [(p, d) for p, d in zip(new, rows) if p.get("_senior")]
         senior_drops: dict = {}
-        if flagged:                                          # 책임·팀장급 단어가 있는 공고: 상세를 읽어 팀원도 뽑는지 확인
+        if flagged and senior_ai:                             # 책임·팀장급 단어가 있는 공고: 상세를 읽어 팀원도 뽑는지 확인
             try:
                 skey = (judge_ask and "test") or _ai_key(db, email)
             except Exception as e:
@@ -755,7 +809,10 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                                                      "found_on": ref.isoformat()}
                     rejected["이미지 본문 OCR 검증 대기"] += 1
                     continue
-                sections = parse_sections(info.get("text") or "")
+                if d.get("_multi_role"):
+                    rejected["복수 직무 분리 검증 대기"] += 1
+                    continue
+                sections = d.get("_sections") or parse_sections(info.get("text") or "")
                 if not sections.get("담당 업무") or not sections.get("필수"):
                     rejected["업무·필수 항목 구분 실패"] += 1
                     continue
@@ -822,7 +879,8 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                     raw["필수·우대 출처"] = "원티드 API"
                 raw["원문 본문"] = "\n\n".join(x for x in (w["tasks"], w["req"], w["pref"], w["benefits"]) if x)[:BODY_KEEP]
             if info:
-                raw["원문 본문"] = info["text"] if not info["is_image"] else ""
+                if info["text"] and not info["is_image"]:
+                    raw["원문 본문"] = info["text"][:BODY_KEEP]
                 if not info["is_image"]:                       # 텍스트 공고: 규칙으로 필수·우대를 나눔(못 찾으면 빈칸으로 남김)
                     req = parse_requirements(info["text"])
                     for k, v in req.items():
@@ -831,12 +889,14 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                         raw["필수·우대 출처"] = "규칙 파서"
                 raw["이미지 공고"] = bool(info["is_image"])
                 if info["is_image"]:
-                    raw["이미지 주소"] = info["images"][:6]     # 한도 때문에 못 읽은 공고를 다음 날 다시 읽을 때 씀
+                    raw["이미지 주소"] = info["images"]          # 원본 이미지 주소를 전부 보존(AI 입력 한도와 분리)
             if ai:
                 apply_ai_fields(raw, ai["data"], ref)
             if d.get("_sections"):
                 raw.update(d["_sections"])
                 raw["상세 확인일"] = ref.isoformat()
+                if d.get("_text_ai"):
+                    raw["텍스트 항목 출처"] = f"{d['_text_ai']['model']} · 원문 일치 구절만"
             if d.get("_company"):
                 raw["회사 설명·제품"] = company_summary(d["_company"])[:300]
                 raw["규모·사원수"] = company_headcount(d["_company"].get("sum") or [])
@@ -859,11 +919,12 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             row.value = {"items": dict(list(old.items())[-2000:]), "updated": ref.isoformat()}
         db.commit()
         backlog = 0
-        if details and ai_images and "saramin" not in blocked_src:
+        if details and ai_images and not max_new and "saramin" not in blocked_src:
             backlog, extra_ai = _ai_backlog(db, fetch, ref, ai_images - used_today - ai_done, key, email, ai_reader, ai_use, notes)
             ai_done += extra_ai
             db.commit()
     out.update({"밀린 이미지 공고 처리": backlog, "저장한 새 공고": len(plan["new"]), "기존 공고 갱신": len(plan["upd"]), "상세 페이지 읽음": detail_done, "이미지 공고": image_n,
+                "텍스트 AI 시도": text_ai_attempts,
                 "OCR 실험 후보": len(image_candidates),
                 "AI로 읽은 이미지 공고": ai_done, "AI 사용": ai_use, "메모": notes[:20]})
     say(f"→ 새 공고 {len(plan['new'])}건 저장 · 기존 {len(plan['upd'])}건 갱신 · 상세 {detail_done}건 · 이미지 공고 {image_n}건 · AI {ai_done}건"
@@ -1002,6 +1063,7 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="미리보기(기본값과 같음)")
     ap.add_argument("--details", action="store_true", help="새 공고만 상세 페이지를 열어 본문을 저장")
     ap.add_argument("--ai-images", type=int, default=0, metavar="N", help="이미지 공고를 AI(Claude)로 읽기. 하루 최대 N건")
+    ap.add_argument("--ai-text", type=int, default=0, metavar="N", help="새 텍스트 공고의 원문 구역을 Haiku로 분리할 최대 공고 수")
     ap.add_argument("--email", help="AI 키를 가진 계정 이메일(없으면 첫 관리자)")
     ap.add_argument("--keywords", help="쉼표로 구분한 키워드(없으면 scripts/keywords.txt)")
     ap.add_argument("--keywords-file", help="키워드 파일(한 줄에 하나)")
@@ -1023,8 +1085,14 @@ def main(argv=None) -> int:
     ap.add_argument("--stop-known", type=int, default=STOP_KNOWN)
     ap.add_argument("--max-pages", type=int, default=MAX_PAGES)
     ap.add_argument("--max-requests", type=int, default=MAX_REQUESTS)
+    ap.add_argument("--max-new", type=int, default=0, help="이번 실행에서 상세·AI·저장 대상으로 삼을 새 공고 최대 수(0=제한 없음)")
+    ap.add_argument("--no-senior-ai", action="store_true", help="책임·팀장급 추가 AI 판정을 끔")
     ap.add_argument("--sleep", type=float, nargs=2, default=(3.0, 5.0), metavar=("MIN", "MAX"), help="요청 사이 쉬는 초")
     a = ap.parse_args(argv)
+    if a.max_new < 0 or a.max_new > 1000:
+        ap.error("--max-new는 0~1000")
+    if a.ai_text < 0 or a.ai_text > 1000:
+        ap.error("--ai-text는 0~1000")
     globals()["AI_MODEL"] = a.ai_model
     globals()["SLICE_H"], globals()["SLICE_OVERLAP"] = a.slice_h, a.slice_overlap
     AI_SETTINGS["조각 높이(px)"], AI_SETTINGS["조각 겹침(px)"] = a.slice_h, a.slice_overlap
@@ -1041,7 +1109,8 @@ def main(argv=None) -> int:
     res = run(kws, apply=saving, details=a.details or saving, ai_images=a.ai_images, email=a.email, fetch=f.get,
               stop_known=a.stop_known, max_pages=a.max_pages, max_career=a.max_career, keep_grad=a.keep_grad, sources=srcs,
               judge=a.judge, judge_model=a.judge_model, judge_max=a.judge_max,
-              watch=[] if a.no_watch else load_watch(Path(a.watch_file) if a.watch_file else None), watch_max=a.watch_max,
+              watch=[] if a.no_watch else load_watch(Path(a.watch_file) if a.watch_file else None), watch_max=a.watch_max, max_new=a.max_new,
+              ai_text=a.ai_text, senior_ai=not a.no_senior_ai,
               exclude=[w.strip() for w in a.exclude_words.split(",") if w.strip()] if a.exclude_words else load_exclude(), quality=saving)
     res["요청 수"] = f.n
     print(json.dumps({k: v for k, v in res.items() if k != "키워드별"}, ensure_ascii=False, indent=2))

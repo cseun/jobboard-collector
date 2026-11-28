@@ -1,6 +1,7 @@
 from datetime import date
 
 from app.models import Job
+from app.db import SessionLocal
 from scripts import backfill_details as bd
 
 
@@ -27,3 +28,24 @@ def test_image_or_missing_body_stays_unclassified():
     assert "필수" not in j.raw and j.raw["이미지 주소"] == ["https://example.org/posting.png"]
     assert j.raw["회사 정보"]["업종"] == "산업용 로봇 제조업"
     assert j.raw["상세 재조회 시도"] == 1
+
+
+def test_failed_job_can_be_retried_after_parser_change_and_closed_job_is_not_enriched(client):
+    with SessionLocal() as db:
+        j = _job({"상세 재조회 시도": 2, "상세 재조회 결과": "본문 별도 로딩 또는 읽기 실패"})
+        db.add(j)
+        db.commit()
+        assert bd.targets(db, TODAY, 10) == []
+        assert [x.id for x in bd.targets(db, TODAY, 10, ("jobkorea",), True)] == [j.id]
+
+    calls = []
+    def fetch(url):
+        calls.append(url)
+        return '<meta name="description" content="마감일 : 2026-11-20">'
+
+    out = bd.run(apply=True, max_n=1, fetch=fetch, ref=TODAY, sources=("jobkorea",), retry_failed=True)
+    assert out["결과"] == {"마감": 1} and out["사이트 요청"] == 1
+    assert len(calls) == 1
+    with SessionLocal() as db:
+        j = db.query(Job).one()
+        assert j.status == "마감" and "원문 본문" not in j.raw

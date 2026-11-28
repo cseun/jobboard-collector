@@ -91,7 +91,7 @@ def ask_ai(text: str, blanks: list[str], key: str, model: str = co.AI_MODEL) -> 
             "cost_usd": estimate_cost("anthropic", model, res["in"], res["out"]) or 0.0}
 
 
-def fill_one(j: Job, text: str, blanks: list[str], key, ai, ref: date, use: dict) -> dict:
+def fill_one(j: Job, text: str, blanks: list[str], key, ai, ref: date, use: dict, rules_only: bool = False) -> dict:
     """한 공고 채우기. 규칙 파서 → (남은 칸이 있으면) AI. 반환: {칸: 채운 방법}"""
     got: dict[str, str] = {}
     by: dict[str, str] = {}
@@ -100,7 +100,7 @@ def fill_one(j: Job, text: str, blanks: list[str], key, ai, ref: date, use: dict
         if k in blanks and v:
             got[k], by[k] = v, "규칙 파서"
     left = [b for b in blanks if b not in got]
-    if left:
+    if left and not rules_only:
         r = ai(text, left, key)
         use["model"] = r.get("model") or use["model"]
         use["tokens_in"] += r.get("tokens_in", 0)
@@ -121,7 +121,8 @@ def fill_one(j: Job, text: str, blanks: list[str], key, ai, ref: date, use: dict
     return {k: by[k] for k in applied}
 
 
-def run(apply: bool = False, max_n: int = MAX_PER_DAY, fields=FIELDS, email: str | None = None, fetch=None, ai=None, ref: date | None = None, say=print) -> dict:
+def run(apply: bool = False, max_n: int = MAX_PER_DAY, fields=FIELDS, email: str | None = None, fetch=None, ai=None, ref: date | None = None, say=print,
+        rules_only: bool = False) -> dict:
     ref = ref or today_kst()
     init_db()
     fetch = fetch or co.Fetcher().get
@@ -150,8 +151,9 @@ def run(apply: bool = False, max_n: int = MAX_PER_DAY, fields=FIELDS, email: str
                         out["건너뜀"].append(f"{j.company}: {why}")
                         continue
                     blanks = gaps.blanks_of(j.raw, fields)
-                    key = key or (ai and "test") or co._ai_key(db, email)
-                    done = fill_one(j, text, blanks, key, ai or ask_ai, ref, use)
+                    if not rules_only:
+                        key = key or (ai and "test") or co._ai_key(db, email)
+                    done = fill_one(j, text, blanks, key, ai or ask_ai, ref, use, rules_only=rules_only)
                 except co.Blocked as e:
                     status = "차단으로 중단"
                     rec.blocked = str(e)[:200]
@@ -184,14 +186,15 @@ def main(argv=None) -> int:
     ap.add_argument("--max", type=int, default=MAX_PER_DAY, help=f"하루 최대 공고 수(기본 {MAX_PER_DAY})")
     ap.add_argument("--fields", help=f"채울 칸(쉼표). 기본: {','.join(FIELDS)}")
     ap.add_argument("--email", help="AI 키를 가진 계정 이메일(없으면 첫 관리자)")
+    ap.add_argument("--rules-only", action="store_true", help="저장된 본문과 규칙 파서만 사용(AI API 0회)")
     ap.add_argument("--sleep", type=float, nargs=2, default=(3.0, 5.0), metavar=("MIN", "MAX"))
     a = ap.parse_args(argv)
-    fields = tuple(f.strip() for f in a.fields.split(",") if f.strip()) if a.fields else FIELDS
+    fields = tuple(f.strip() for f in a.fields.split(",") if f.strip()) if a.fields else (("필수", "우대") if a.rules_only else FIELDS)
     bad = [f for f in fields if f not in gaps.GAP_FIELDS]
     if bad:
         ap.error(f"채울 수 없는 칸: {', '.join(bad)} (가능: {', '.join(gaps.GAP_FIELDS)})")
     f = co.Fetcher(sleep=tuple(a.sleep), max_requests=100)
-    res = run(apply=a.apply, max_n=a.max, fields=fields, email=a.email, fetch=f.get)
+    res = run(apply=a.apply, max_n=a.max, fields=fields, email=a.email, fetch=f.get, rules_only=a.rules_only)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 2 if res.get("중단") else 0
 

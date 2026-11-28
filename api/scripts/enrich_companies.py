@@ -125,6 +125,34 @@ def fill_jobs(db, csn: str, comp: dict) -> int:
     return n
 
 
+def fill_cached_jobs(db, ref: date, apply: bool = False) -> int:
+    """이미 저장된 회사 정보로 접수 중 공고의 빈칸만 채운다. 사이트·AI 요청은 없다."""
+    comps = _val(db, "companies")
+    count = 0
+    for j in db.execute(select(Job)).scalars():
+        raw = j.raw or {}
+        csn = raw.get("csn")
+        comp = comps.get(csn) if csn else None
+        if not comp or not eligible_job(j, ref):
+            continue
+        fields = comp.get("fields") or {}
+        head = company_headcount(comp.get("sum") or []) or fields.get("사원수", "")
+        biz = co.company_summary(comp)
+        changes = {}
+        if head and gaps.is_blank(raw.get("규모·사원수")):
+            changes["규모·사원수"] = head
+        if biz and gaps.is_blank(raw.get("회사 설명·제품")):
+            changes["회사 설명·제품"] = biz[:300]
+        if fields and gaps.is_blank(raw.get("회사 정보")):
+            changes["회사 정보"] = fields
+            changes["회사 정보 출처"] = saramin_company_url(csn)
+        if changes:
+            count += 1
+            if apply:
+                j.raw = {**raw, **changes}
+    return count
+
+
 def find_targets(db, ref: date, limit: int) -> list[tuple[str, str, str]]:
     """번호(csn)가 없는 공고의 회사 → [(회사명, 근무지 힌트, 대표 공고 id…)]. 접수 중 공고가 있는 회사를 먼저, 30일 안에 찾아본 회사는 건너뜀."""
     amb = _val(db, "companiesFind")
@@ -170,7 +198,7 @@ def news_targets(db, ref: date, limit: int) -> list[str]:
 
 
 def run(apply: bool = False, max_n: int = MAX_COMPANIES, geo_max: int = MAX_GEO, fetch=None, geo=None, ref: date | None = None, say=print, sleep=None,
-        find_max: int = MAX_FIND, news_max: int = MAX_NEWS, fetch_news=None) -> dict:
+        find_max: int = MAX_FIND, news_max: int = MAX_NEWS, fetch_news=None, cached_only: bool = False) -> dict:
     ref = ref or today_kst()
     init_db()
     fetch = fetch or co.Fetcher(max_requests=max_n * 2 + find_max + 10).get
@@ -180,6 +208,16 @@ def run(apply: bool = False, max_n: int = MAX_COMPANIES, geo_max: int = MAX_GEO,
     out = {"mode": "저장함" if apply else "미리보기(저장 안 함)", "새 회사": 0, "갱신": 0, "못 읽음": 0, "좌표 추가": 0, "공고 칸 채움": 0, "번호 찾음": 0, "번호 모호": 0,
            "소개글 추가": 0, "뉴스 회사": 0, "건너뜀": []}
     with SessionLocal() as db:
+        out["캐시 연결 대상"] = fill_cached_jobs(db, ref, apply)
+        if cached_only:
+            if apply:
+                db.commit()
+            out["공고 칸 채움"] = out["캐시 연결 대상"] if apply else 0
+            say(f"→ 저장된 회사 정보 연결 {out['캐시 연결 대상']}건 · 사이트·AI 요청 0건")
+            return out
+        if apply:
+            db.commit()
+            out["공고 칸 채움"] += out["캐시 연결 대상"]
         p = plan(db, ref, max_n)
         ft, nt = find_targets(db, ref, find_max), news_targets(db, ref, news_max)
         out["대상"] = {"새 회사": len(p["new"]), "오래된 회사": len(p["stale"]), "새 회사 전체": p["new_total"], "오래된 회사 전체": p["stale_total"],
@@ -313,6 +351,7 @@ def main(argv=None) -> int:
     ap.add_argument("--news-max", type=int, default=MAX_NEWS, help=f"하루에 뉴스를 모을 회사 수(기본 {MAX_NEWS})")
     ap.add_argument("--sleep", type=float, nargs=2, default=(3.0, 5.0), metavar=("MIN", "MAX"))
     ap.add_argument("--ambiguous", action="store_true", help="이름으로 번호를 확정하지 못한 회사와 후보 목록만 보여 주고 끝냄")
+    ap.add_argument("--cached-only", action="store_true", help="저장된 회사 정보로 공고 빈칸만 채움(사이트·AI 요청 0건)")
     a = ap.parse_args(argv)
     if a.ambiguous:
         init_db()
@@ -324,7 +363,8 @@ def main(argv=None) -> int:
         return 0
     f = co.Fetcher(sleep=tuple(a.sleep), max_requests=a.max * 2 + a.find_max + 10)
     fn = co.Fetcher(sleep=(1.0, 2.0), max_requests=a.news_max + 5)            # 뉴스는 다른 사이트라 간격을 짧게
-    res = run(apply=a.apply, max_n=a.max, geo_max=a.geo_max, fetch=f.get, find_max=a.find_max, news_max=a.news_max, fetch_news=fn.get)
+    res = run(apply=a.apply, max_n=a.max, geo_max=a.geo_max, fetch=f.get, find_max=a.find_max, news_max=a.news_max, fetch_news=fn.get,
+              cached_only=a.cached_only)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 2 if res.get("중단") else 0
 

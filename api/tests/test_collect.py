@@ -112,6 +112,38 @@ def test_dry_run_saves_nothing(client):
         assert db.execute(select(Job)).scalars().all() == []
 
 
+def test_max_new_caps_detail_and_save_targets(client):
+    f = fake_fetch({"searchword=": LIST, "view-detail": DET_TEXT})
+    out = co.run(["각"], apply=True, details=True, fetch=f, ref=TODAY, say=lambda *_: None,
+                 stop_known=99, max_career=-1, keep_grad=True, judge=False, max_new=2)
+    assert out["새 공고(중복 뺀)"] == 2
+    assert out["상세 페이지 읽음"] == 2
+    with SessionLocal() as db:
+        assert len(db.execute(select(Job)).scalars().all()) == 2
+
+
+def test_text_ai_only_reviews_five_selected_new_jobs(client):
+    calls = []
+    def reader(text, key):
+        calls.append(text)
+        return {"sections": {"담당 업무": "- 임베디드 리눅스"}, "tokens_in": 20,
+                "tokens_out": 10, "model": "claude-haiku-5-5"}
+    out = co.run(["각"], apply=True, details=True, fetch=fake_fetch({"searchword=": LIST, "view-detail": DET_TEXT}),
+                 ref=TODAY, say=lambda *_: None, stop_known=99, max_career=-1, keep_grad=True,
+                 judge=False, senior_ai=False, max_new=2, ai_text=2, ai_text_reader=reader)
+    assert out["텍스트 AI 시도"] == 2 and len(calls) == 2
+    assert out["저장한 새 공고"] == 2
+
+
+def test_text_ai_discards_unquoted_requirements(monkeypatch):
+    text = "담당 업무\nROS2 로봇 제어 개발\n필수\nC++ 개발 경험"
+    def response(*args, **kwargs):
+        return {"text": '{"담당 업무":["ROS2 로봇 제어 개발"],"필수":["Python 5년 경력"]}', "in": 100, "out": 40}
+    monkeypatch.setattr(co.ai_mod, "_call", response)
+    result = co.ai_read_text_sections(text, "test")
+    assert result["sections"] == {"담당 업무": "- ROS2 로봇 제어 개발"}
+
+
 def test_apply_saves_dates_and_is_idempotent(client):
     f = fake_fetch({"searchword=": LIST})
     out = co.run(["각"], apply=True, fetch=f, ref=TODAY, say=lambda *_: None, stop_known=99, max_career=-1, keep_grad=True)
@@ -193,7 +225,7 @@ def test_run_record_for_preview_and_apply(client):
     assert (real.image_postings, real.ai_reads) == (4, 2) and real.ai_model == "claude-sonnet-5-5"
     assert (real.input_tokens, real.output_tokens) == (10000, 1600) and real.cost_usd == 0.036
     assert real.ai_settings["thinking"].startswith("끔") and real.ai_settings["조각 높이(px)"] == 900 and real.ai_settings["조각 겹침(px)"] == 150
-    assert real.options == {"details": True, "ai_images": 2, "stop_known": 99, "max_pages": co.MAX_PAGES, "max_career": -1, "exclude_words": 0, "keep_grad": True, "sources": ["saramin"], "title_judge": True}
+    assert real.options == {"details": True, "ai_images": 2, "ai_text": 0, "max_new": 0, "stop_known": 99, "max_pages": co.MAX_PAGES, "max_career": -1, "exclude_words": 0, "keep_grad": True, "sources": ["saramin"], "title_judge": True}
     assert any("한도" in n for n in real.notes) and real.per_keyword[0]["키워드"] == "각"
 
 

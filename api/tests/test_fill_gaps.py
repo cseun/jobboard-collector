@@ -8,6 +8,21 @@ from app.models import CollectRun, Job
 from scripts import collect as co
 from scripts import fill_gaps as fg
 
+
+def test_rules_only_does_not_load_ai_key_or_call_ai(monkeypatch, client):
+    with SessionLocal() as db:
+        db.add(Job(source_key="saramin:rules-test", company="규칙회사", title="로봇 SW", status="접수중",
+                   raw={"원문 본문": "회사 소개\n" + "산업용 로봇을 개발하는 회사입니다. " * 8 +
+                        "\n담당 업무\n로봇 SW 개발\n필수 요건\nROS2 경험\n우대 사항\nPython 경험"}))
+        db.commit()
+    monkeypatch.setattr(fg.co, "_ai_key", lambda *_: 1 / 0)
+    result = fg.run(apply=True, max_n=1, fields=("필수", "우대"), fetch=lambda *_: 1 / 0,
+                    ai=lambda *_: 1 / 0, ref=date(2026, 11, 27), say=lambda *_: None, rules_only=True)
+    assert result["AI 사용"]["calls"] == 0 and result["채운 공고"] == 1
+    with SessionLocal() as db:
+        job = db.query(Job).one()
+        assert "ROS2" in job.raw["필수"] and "Python" in job.raw["우대"]
+
 FX = Path(__file__).parent / "fixtures"
 TODAY = date(2026, 11, 25)
 QUIET = lambda *_: None  # noqa: E731

@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+import json
 
 from sqlalchemy import select
 
@@ -39,6 +40,16 @@ def test_jobkorea_parse_cards():
     assert (b["title"], b["company"], b["loc"], b["career"]) == ("[서울반도체] 임베디드 펌웨어 개발자", "서울반도체㈜", "경기 안산시", "경력3년↑")
     assert (b["day_kind"], b["day"], b["due_raw"]) == ("등록일", "10/01", "12/31 마감")
     assert items["50300002"]["career"] == "신입" and items["50300002"]["day_kind"] == ""
+
+
+def test_jobkorea_next_stream_body_url_prefers_employer_description():
+    ocr = "https://bucket.s3.ap-northeast-2.amazonaws.com/jobhub-descriptions/x_OCR.html?sig=one"
+    body = "https://bucket.s3.ap-northeast-2.amazonaws.com/jobhub-descriptions/x_DESCRIPTION.html?sig=two"
+    scripts = "".join(f"<script>self.__next_f.push({json.dumps([1, value])})</script>" for value in
+                      ("1a:T10,", ocr, "1b:T10,", body))
+    parsed = cs.jobkorea_parse_detail(f"<html><head><meta name='writer' content='테스트회사'></head><body>{scripts}</body></html>")
+    assert parsed["iframe"] == body and parsed["text"] == "" and parsed["company_name"] == "테스트회사"
+    assert cs.jobkorea_parse_detail("<html><body><script>self.__next_f.push([1, 'broken'])</script></body></html>")["iframe"] == ""
     assert cs.jobkorea_next(JK, 1, 4) and not cs.jobkorea_next("<html></html>", 1, 4) and cs.jobkorea_next("<html></html>", 1, 20)
 
 

@@ -101,7 +101,7 @@ def test_apply_saves_company_geo_and_fills_job_cells(client):
         jobs = sorted(db.execute(select(Job)).scalars(), key=lambda j: j.id)
         rec = db.execute(select(CollectRun)).scalars().one()
     assert out["새 회사"] == 1 and out["좌표 추가"] == 1 and out["공고 칸 채움"] == 2 and urls[0].endswith("csn=NEW1")
-    assert comps["NEW1"]["sum"][2] == "8 명 출처: 국민연금 사원수" and set(comps["NEW1"]) == {"sum", "det", "intro", "wel"}      # 보드가 아는 칸만 저장
+    assert comps["NEW1"]["sum"][2] == "8 명 출처: 국민연금 사원수" and set(comps["NEW1"]) == {"sum", "det", "intro", "wel", "fields"}
     assert geos == ["경남 창원시 성산구 전기의길 10"] and geo["로보틱박스"] == [35.2, 128.6, "addr"]
     assert chk["NEW1"] == "2026-11-25" and upd == "2026-11-25"
     assert jobs[0].raw["규모·사원수"] == "8명" and jobs[0].raw["회사 설명·제품"] == "전기,전자장비" and jobs[1].raw["규모·사원수"] == "중소기업" and jobs[1].raw["회사 설명·제품"] == "전기,전자장비"
@@ -115,6 +115,29 @@ def test_preview_saves_nothing(client):
     assert out["대상"]["새 회사"] == 1
     with SessionLocal() as db:
         assert db.get(SharedData, "companies") is None and db.execute(select(CollectRun)).scalars().all() == []
+
+
+def test_cached_only_fills_blank_company_fields_without_network_or_overwrite(client):
+    comp = {"sum": ["54 명 출처: 국민연금 사원수"], "det": ["사업내용 산업용 로봇 제조"],
+            "fields": {"사원수": "54명", "업종": "산업용 로봇 제조업"}}
+    with SessionLocal() as db:
+        add(db, 1, "에이로봇", "C1")
+        add(db, 2, "에이로봇", "C1", {"규모·사원수": "직접 확인한 60명"})
+        add(db, 3, "닫힌회사", "C1", {"접수 상태": "마감"})
+        jobs = list(db.execute(select(Job)).scalars())
+        jobs[-1].status = "마감"
+        setshared(db, "companies", {"C1": comp})
+        db.commit()
+    no_network = lambda *_: 1 / 0
+    preview = ec.run(apply=False, cached_only=True, fetch=no_network, fetch_news=no_network, ref=TODAY, say=QUIET)
+    assert preview["캐시 연결 대상"] == 2
+    applied = ec.run(apply=True, cached_only=True, fetch=no_network, fetch_news=no_network, ref=TODAY, say=QUIET)
+    assert applied["공고 칸 채움"] == 2
+    with SessionLocal() as db:
+        jobs = list(db.execute(select(Job).order_by(Job.id)).scalars())
+        assert jobs[0].raw["규모·사원수"] == "54명" and jobs[0].raw["회사 정보"]["업종"] == "산업용 로봇 제조업"
+        assert jobs[1].raw["규모·사원수"] == "직접 확인한 60명"
+        assert "회사 정보" not in jobs[2].raw
 
 
 def test_miss_blocked_and_geo_failure(client):

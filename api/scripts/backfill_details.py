@@ -19,20 +19,24 @@ from app.models import CollectRun, Job, utcnow
 from scripts import collect as co
 from scripts import sync_sheet as ss
 from scripts.collect_sources import SOURCES, jobkorea_parse_detail, jobkorea_parse_frame
+from scripts import refresh_status as rs
 from scripts.text_requirements import parse_sections
 
 MAX_TRIES = 2
+PARSER_VERSION = 2
 FIELDS = ("담당 업무", "필수", "우대", "복지", "전형 절차")
 
 
-def targets(db, ref: date, limit: int) -> list[Job]:
+def targets(db, ref: date, limit: int, sources: tuple[str, ...] = ("saramin", "jobkorea"), retry_failed: bool = False) -> list[Job]:
     out = []
     for j in db.scalars(select(Job).order_by(Job.id.desc())):
         raw = j.raw or {}
         kind = ss.canon(j.source_key).split(":", 1)[0]
-        if kind not in ("saramin", "jobkorea") or not gaps.is_active(j) or (j.deadline_date and j.deadline_date < ref):
+        if kind not in sources or not gaps.is_active(j):
             continue
-        if raw.get("관련도") == "×" or raw.get("상세 재조회 시도", 0) >= MAX_TRIES or raw.get("상세 재조회일") == ref.isoformat():
+        failed = raw.get("상세 재조회 결과") in ("본문 별도 로딩 또는 읽기 실패", "업무·필수 구분 실패", "요청 오류")
+        parser_retry = retry_failed and failed and int(raw.get("상세 파서 버전") or 0) < PARSER_VERSION
+        if raw.get("관련도") == "×" or (raw.get("상세 재조회 시도", 0) >= MAX_TRIES and not parser_retry) or (raw.get("상세 재조회일") == ref.isoformat() and not parser_retry):
             continue
         if not any(gaps.is_blank(raw.get(k)) for k in FIELDS) and raw.get("원문 본문"):
             continue
@@ -54,7 +58,7 @@ def extract(j: Job, fetch) -> dict:
     detail = jobkorea_parse_detail(fetch(url))
     if not detail["text"] and detail["iframe"]:
         from urllib.parse import urljoin
-        detail = {**detail, **jobkorea_parse_frame(fetch(urljoin(url, detail["iframe"])))}
+        detail = {**detail, **jobkorea_parse_frame(fetch(urljoin(url, detail["iframe"]))), "body_source": "잡코리아 별도 HTML"}
     return detail
 
 
@@ -62,6 +66,9 @@ def fill(j: Job, info: dict, ref: date) -> str:
     raw = dict(j.raw or {})
     raw["상세 재조회 시도"] = int(raw.get("상세 재조회 시도") or 0) + 1
     raw["상세 재조회일"] = ref.isoformat()
+    raw["상세 파서 버전"] = PARSER_VERSION
+    raw["원문 수집시각(UTC)"] = utcnow().isoformat() + "Z"
+    raw["상세 본문 출처"] = info.get("body_source") or j.source_key
     if (info.get("company_fields") and info.get("company_name")
             and co.company_name_key(info["company_name"]) == co.company_name_key(j.company)):
         fields = info["company_fields"]
@@ -74,7 +81,7 @@ def fill(j: Job, info: dict, ref: date) -> str:
             raw["규모·사원수"] = fields["사원수"]
     images = info.get("images") or []
     if images:
-        raw["이미지 주소"] = images[:6]
+        raw["이미지 주소"] = images
         raw["이미지 공고"] = bool(info.get("is_image"))
     text = (info.get("text") or "").strip()
     if info.get("is_image"):
@@ -84,6 +91,8 @@ def fill(j: Job, info: dict, ref: date) -> str:
     else:
         if gaps.is_blank(raw.get("원문 본문")):
             raw["원문 본문"] = text[:co.BODY_KEEP]
+            raw["원문 문자수"] = len(text)
+            raw["원문 본문 잘림"] = len(text) > co.BODY_KEEP
         sections = parse_sections(text)
         for key in FIELDS:
             if sections.get(key) and gaps.is_blank(raw.get(key)):
@@ -97,13 +106,13 @@ def fill(j: Job, info: dict, ref: date) -> str:
     return raw["상세 재조회 결과"]
 
 
-def run(apply=False, max_n=20, fetch=None, ref=None) -> dict:
+def run(apply=False, max_n=20, fetch=None, ref=None, sources=("saramin", "jobkorea"), retry_failed=False) -> dict:
     ref = ref or today_kst()
     init_db()
-    fetch = fetch or co.Fetcher(max_requests=max_n * 2 + 5).get
-    result = {"대상": 0, "결과": {}, "오류": []}
+    fetch = fetch or co.Fetcher(max_requests=max_n * 3 + 5).get
+    result = {"대상": 0, "결과": {}, "오류": [], "사이트 요청": 0}
     with SessionLocal() as db:
-        todo = targets(db, ref, max_n)
+        todo = targets(db, ref, max_n, tuple(sources), retry_failed)
         result["대상"] = len(todo)
         result["예시"] = [f"{j.company} — {j.title}" for j in todo[:5]]
         if not apply:
@@ -115,8 +124,20 @@ def run(apply=False, max_n=20, fetch=None, ref=None) -> dict:
         requests = 0
         for j in todo:
             try:
-                info = extract(j, fetch)
-                requests += 1
+                cache = {}
+                def once(url):
+                    nonlocal requests
+                    if url not in cache:
+                        cache[url] = fetch(url)
+                        requests += 1
+                    return cache[url]
+                state, _ = rs.check_one(j, once, ref)
+                if state in ("closed", "unknown"):
+                    outcome = "마감" if state == "closed" else "접수 상태 미확인"
+                    counts[outcome] += 1
+                    db.commit()
+                    continue
+                info = extract(j, once)
                 outcome = fill(j, info, ref)
             except co.Blocked as exc:
                 rec.status = "차단으로 중단"
@@ -129,6 +150,7 @@ def run(apply=False, max_n=20, fetch=None, ref=None) -> dict:
                 raw = dict(j.raw or {})
                 raw["상세 재조회 시도"] = int(raw.get("상세 재조회 시도") or 0) + 1
                 raw["상세 재조회일"] = ref.isoformat()
+                raw["상세 파서 버전"] = PARSER_VERSION
                 raw["상세 재조회 결과"] = outcome
                 j.raw = raw
             counts[outcome] += 1
@@ -140,6 +162,7 @@ def run(apply=False, max_n=20, fetch=None, ref=None) -> dict:
         rec.updated = counts["업무·필수 확인"]
         rec.notes = result["오류"][:20]
         result["결과"] = dict(counts)
+        result["사이트 요청"] = requests
         db.commit()
     return result
 
@@ -148,10 +171,13 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="기존 접수 중 공고의 상세 본문·업무·필수 재조회")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--max", type=int, default=20)
+    p.add_argument("--source", choices=("saramin", "jobkorea", "all"), default="all")
+    p.add_argument("--retry-failed", action="store_true", help="기존 본문 읽기·항목 구분 실패 공고를 새 본문 경로로 다시 시험")
     args = p.parse_args(argv)
     if args.max < 1 or args.max > 200:
         p.error("--max는 1~200")
-    result = run(apply=args.apply, max_n=args.max)
+    sources = ("saramin", "jobkorea") if args.source == "all" else (args.source,)
+    result = run(apply=args.apply, max_n=args.max, sources=sources, retry_failed=args.retry_failed)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 2 if result.get("중단") else 0
 

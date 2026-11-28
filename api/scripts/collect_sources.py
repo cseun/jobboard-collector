@@ -175,7 +175,7 @@ SOURCES = {
 
 
 def jobkorea_parse_detail(html: str) -> dict:
-    """잡코리아 채용상세의 srcdoc 본문만 읽는다. 바깥 페이지의 추천공고·후기는 제외한다."""
+    """잡코리아 채용 본문만 읽는다. 구형 iframe과 새 별도 HTML을 지원한다."""
     soup = BeautifulSoup(html, "html.parser")
     ifr = next((f.get("src") for f in soup.select("iframe[src]") if re.search(r"GI_Read|Ifrm|Comt", f.get("src", ""))), "")
     frames = [BeautifulSoup(f.get("srcdoc"), "html.parser") for f in soup.select("iframe[srcdoc]") if f.get("srcdoc")]
@@ -190,6 +190,8 @@ def jobkorea_parse_detail(html: str) -> dict:
             t.decompose()
         parts.append(frame.get_text("\n", strip=True))
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(parts)).strip()
+    if not text and not ifr:
+        ifr = jobkorea_embedded_body_url(soup)
     # 채용상세가 없는 구형 화면도 바깥 페이지 전체를 본문으로 간주하지 않는다.
     lines = [s.strip() for s in soup.get_text("\n", strip=True).splitlines() if s.strip()]
     fields = {}
@@ -202,6 +204,34 @@ def jobkorea_parse_detail(html: str) -> dict:
     writer = soup.select_one('meta[name="writer"]')
     return {"text": text, "iframe": ifr, "images": images, "is_image": bool(images) and len(text) < 80,
             "company_name": (writer.get("content") or "").strip() if writer else "", "company_fields": fields}
+
+
+def jobkorea_embedded_body_url(soup: BeautifulSoup) -> str:
+    """Next.js Flight 스트림의 채용 본문 HTML 주소를 찾는다. 서명 URL은 저장하지 않는다."""
+    from urllib.parse import urlsplit
+
+    chunks = []
+    for script in soup.select("script"):
+        body = (script.string or "").strip()
+        prefix = "self.__next_f.push("
+        if not body.startswith(prefix) or not body.endswith(")"):
+            continue
+        try:
+            item = json.loads(body[len(prefix):-1])
+        except (ValueError, TypeError):
+            continue
+        if isinstance(item, list) and len(item) >= 2 and item[0] == 1 and isinstance(item[1], str):
+            chunks.append(item[1])
+    urls = []
+    for marker, value in zip(chunks, chunks[1:]):
+        if not re.fullmatch(r"[0-9a-z]+:T[0-9a-f]+,", marker):
+            continue
+        parsed = urlsplit(value)
+        if (parsed.scheme == "https" and parsed.hostname and parsed.hostname.endswith(".amazonaws.com")
+                and parsed.path.startswith("/jobhub-descriptions/") and parsed.path.lower().endswith(".html")):
+            urls.append(value)
+    return next((u for u in urls if u.split("?", 1)[0].upper().endswith("_DESCRIPTION.HTML")),
+                next((u for u in urls if u.split("?", 1)[0].upper().endswith("_OCR.HTML")), ""))
 
 
 def jobkorea_parse_frame(html: str) -> dict:
