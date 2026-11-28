@@ -26,7 +26,7 @@ from app.dates import today_kst
 from app.db import SessionLocal, init_db
 from app.models import CollectRun, Job, SharedData, utcnow
 from scripts import collect as co
-from scripts.collect_sources import (company_headcount, google_news_parse, google_news_url, pick_company, saramin_company_info_url,
+from scripts.collect_sources import (company_fields_from_cache, company_headcount, google_news_parse, google_news_url, pick_company, saramin_company_info_url,
                                      saramin_company_parse, saramin_company_search_parse, saramin_company_search_url, saramin_company_url,
                                      saramin_intro_parse)
 
@@ -105,6 +105,7 @@ def plan(db, ref: date, limit: int) -> dict:
 
 def fill_jobs(db, csn: str, comp: dict) -> int:
     """같은 회사 공고의 비어 있는 규모·사업 설명 칸만 채움."""
+    fields = company_fields_from_cache(comp)
     n, head = 0, company_headcount(comp.get("sum", []))
     biz = next((t[5:].strip() for t in comp.get("det", []) if t.startswith("사업내용 ")), "")
     for j in db.execute(select(Job)).scalars():
@@ -116,8 +117,8 @@ def fill_jobs(db, csn: str, comp: dict) -> int:
             ch["규모·사원수"] = head
         if biz and str(raw.get("회사 설명·제품") or "").strip() in ("", "미확인", "-"):
             ch["회사 설명·제품"] = biz
-        if comp.get("fields") and not raw.get("회사 정보"):
-            ch["회사 정보"] = comp["fields"]
+        if fields and gaps.is_blank(raw.get("회사 정보")):
+            ch["회사 정보"] = fields
             ch["회사 정보 출처"] = saramin_company_url(csn)
         if ch:
             j.raw = {**raw, **ch}
@@ -129,13 +130,17 @@ def fill_cached_jobs(db, ref: date, apply: bool = False) -> int:
     """이미 저장된 회사 정보로 접수 중 공고의 빈칸만 채운다. 사이트·AI 요청은 없다."""
     comps = _val(db, "companies")
     count = 0
+    normalized = False
     for j in db.execute(select(Job)).scalars():
         raw = j.raw or {}
         csn = raw.get("csn")
         comp = comps.get(csn) if csn else None
         if not comp or not eligible_job(j, ref):
             continue
-        fields = comp.get("fields") or {}
+        fields = company_fields_from_cache(comp)
+        if apply and fields != (comp.get("fields") or {}):
+            comps[csn] = {**comp, "fields": fields}
+            normalized = True
         head = company_headcount(comp.get("sum") or []) or fields.get("사원수", "")
         biz = co.company_summary(comp)
         changes = {}
@@ -150,6 +155,8 @@ def fill_cached_jobs(db, ref: date, apply: bool = False) -> int:
             count += 1
             if apply:
                 j.raw = {**raw, **changes}
+    if normalized:
+        _shared(db, "companies", {}).value = comps
     return count
 
 

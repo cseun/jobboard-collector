@@ -140,6 +140,24 @@ def test_cached_only_fills_blank_company_fields_without_network_or_overwrite(cli
         assert "회사 정보" not in jobs[2].raw
 
 
+def test_cached_only_converts_legacy_company_summary_to_fields(client):
+    old = {"sum": ["업력 9년차 2018년 4월 12일 설립", "54 명 사원수", "3억 9,873만원 매출액"],
+           "det": ["업종 산업용 로봇 제조업", "대표자명 엄윤설", "사업내용 산업용 로봇 제조", "주소 경기 안산시 상록구"],
+           "wel": [["급여제도", "퇴직연금"]]}
+    with SessionLocal() as db:
+        add(db, 1, "에이로봇", "OLD")
+        setshared(db, "companies", {"OLD": old})
+    out = ec.run(apply=True, cached_only=True, fetch=lambda *_: 1 / 0, ref=TODAY, say=QUIET)
+    assert out["공고 칸 채움"] == 1
+    with SessionLocal() as db:
+        job = db.scalar(select(Job))
+        fields = job.raw["회사 정보"]
+        assert fields["사원수"] == "54명" and fields["매출액"] == "3억 9,873만원"
+        assert fields["업종"] == "산업용 로봇 제조업"
+        assert fields["복지"] == {"급여제도": "퇴직연금"}
+        assert db.get(SharedData, "companies").value["OLD"]["fields"] == fields
+
+
 def test_miss_blocked_and_geo_failure(client):
     with SessionLocal() as db:
         add(db, 1, "막힘", "BLOCK")                     # 번호가 작을수록 나중에 처리됨(최신 공고의 회사 먼저)
