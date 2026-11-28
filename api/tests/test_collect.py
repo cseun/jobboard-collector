@@ -122,6 +122,17 @@ def test_max_new_caps_detail_and_save_targets(client):
         assert len(db.execute(select(Job)).scalars().all()) == 2
 
 
+def test_only_keys_limits_detail_and_save_targets(client):
+    f = fake_fetch({"searchword=": LIST, "view-detail": DET_TEXT})
+    keys = {"saramin:55660876", "saramin:55657889"}
+    out = co.run(["각"], apply=True, details=True, fetch=f, ref=TODAY, say=lambda *_: None,
+                 stop_known=99, max_career=-1, keep_grad=True, judge=False, only_keys=keys)
+    assert out["새 공고(중복 뺀)"] == 2
+    assert out["상세 페이지 읽음"] == 2
+    with SessionLocal() as db:
+        assert {"saramin:" + j.source_key.rsplit("=", 1)[-1] for j in db.execute(select(Job)).scalars()} == keys
+
+
 def test_text_ai_only_reviews_five_selected_new_jobs(client):
     calls = []
     def reader(text, key):

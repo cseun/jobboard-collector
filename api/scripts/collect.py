@@ -539,6 +539,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
         max_career: int = MAX_CAREER, exclude: list[str] | None = None, keep_grad: bool = False, sources: list[str] | None = None,
         judge: bool | None = None, judge_model: str = tj.JUDGE_MODEL, judge_max: int = JUDGE_MAX, judge_ask=None, watch: list[str] | None = None, watch_max: int = WATCH_MAX,
         max_new: int = 0, ai_text: int = 0, ai_text_reader=None, senior_ai: bool = True,
+        only_keys: set[str] | None = None,
         quality: bool = False) -> dict:
     """한 번 실행. 끝나면(실패해도) 수집 기록(collect_runs)에 한 줄을 남깁니다."""
     ref = ref or today_kst()
@@ -568,7 +569,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
     out: dict = {}
     try:
         out = _run(keywords, apply, details, ai_images, email, counted, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
-                   (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, max_new, ai_text, ai_text_reader, senior_ai)
+                   (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, max_new, ai_text, ai_text_reader, senior_ai, only_keys)
         st["status"] = "차단으로 중단" if out.get("중단") else "완료"
         return out
     except Exception as e:
@@ -599,7 +600,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
 
 def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career=MAX_CAREER, exclude=None, keep_grad=False, sources=None,
          judge=False, judge_model=tj.JUDGE_MODEL, judge_max=JUDGE_MAX, judge_ask=None, watch=None, watch_max=WATCH_MAX, quality=False, max_new=0,
-         ai_text=0, ai_text_reader=None, senior_ai=True) -> dict:
+         ai_text=0, ai_text_reader=None, senior_ai=True, only_keys=None) -> dict:
     sources = sources or ["saramin"]
     with SessionLocal() as db:
         dropped = drop_cache(db)
@@ -624,7 +625,9 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
         say(f"  [관심기업] 추가 {sum(wr['회사별'].values())}건 {wr['회사별']}")
     cr["new"] = list(seen.values())
     st["blocked"] = cr["blocked"]
-    new = cr["new"][:max_new] if max_new else cr["new"]
+    new = [p for p in cr["new"] if not only_keys or pkey(p) in only_keys]
+    if max_new:
+        new = new[:max_new]
     jinfo, jrel, jdrops, jnotes = None, {}, {}, []
     if judge and new:                       # 제목으로 ○/△/× 판정 → ×는 저장하지 않음(저장할 때만 기억해 둠)
         try:
@@ -1086,6 +1089,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-pages", type=int, default=MAX_PAGES)
     ap.add_argument("--max-requests", type=int, default=MAX_REQUESTS)
     ap.add_argument("--max-new", type=int, default=0, help="이번 실행에서 상세·AI·저장 대상으로 삼을 새 공고 최대 수(0=제한 없음)")
+    ap.add_argument("--only-keys", default="", help="쉼표로 구분한 사이트:번호 목록. 이 공고만 상세·AI·저장 대상")
     ap.add_argument("--no-senior-ai", action="store_true", help="책임·팀장급 추가 AI 판정을 끔")
     ap.add_argument("--sleep", type=float, nargs=2, default=(3.0, 5.0), metavar=("MIN", "MAX"), help="요청 사이 쉬는 초")
     a = ap.parse_args(argv)
@@ -1111,6 +1115,7 @@ def main(argv=None) -> int:
               judge=a.judge, judge_model=a.judge_model, judge_max=a.judge_max,
               watch=[] if a.no_watch else load_watch(Path(a.watch_file) if a.watch_file else None), watch_max=a.watch_max, max_new=a.max_new,
               ai_text=a.ai_text, senior_ai=not a.no_senior_ai,
+              only_keys={x.strip() for x in a.only_keys.split(",") if x.strip()} or None,
               exclude=[w.strip() for w in a.exclude_words.split(",") if w.strip()] if a.exclude_words else load_exclude(), quality=saving)
     res["요청 수"] = f.n
     print(json.dumps({k: v for k, v in res.items() if k != "키워드별"}, ensure_ascii=False, indent=2))

@@ -98,7 +98,7 @@ sudo docker compose exec -T api python -m scripts.local_patch apply --patch /tmp
 
 ```bash
 cd ~/jobboard
-sudo docker compose exec -T api python -m scripts.collect --source saramin,jobkorea --keywords '로봇 소프트웨어,ROS2' --max-pages 1 --max-requests 40 --max-new 5 --ai-text 5 --ai-images 0 --no-judge --no-senior-ai --no-watch --apply
+sudo docker compose exec -T api python -m scripts.collect --source saramin,jobkorea --keywords '로봇 소프트웨어,ROS2' --max-pages 1 --max-requests 40 --max-new 5 --only-keys 'saramin:55687374,jobkorea:50432017,jobkorea:50421052,jobkorea:50336061,jobkorea:50435672' --ai-text 5 --ai-images 0 --no-judge --no-senior-ai --no-watch --apply
 sudo docker compose exec -T api python -m scripts.collect --report 1
 ```
 
