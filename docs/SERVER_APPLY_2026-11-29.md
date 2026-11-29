@@ -1,6 +1,6 @@
 # 11월 29일 로컬 보강 결과 운영 반영
 
-현재 이 PC에서는 Oracle 서버의 SSH 22번 포트가 시간 초과된다. Cloud Shell에서 아래 파일 2개를 **Cloud Shell 홈 디렉터리**로 업로드한 뒤 실행한다. 이 문서는 실행 절차이며, 운영 DB 반영 완료 기록이 아니다.
+현재 이 PC에서는 Oracle 서버의 SSH 22번 포트가 시간 초과된다. `work/saramin_background_status.json`의 `state`가 `complete`, `site_blocked` 또는 `round_limit`로 바뀐 뒤 Cloud Shell에서 아래 파일 2개를 **Cloud Shell 홈 디렉터리**로 업로드한다. `running` 중에는 데이터 ZIP이 아직 최종본이 아니다. 이 문서는 실행 절차이며, 운영 DB 반영 완료 기록이 아니다.
 
 - `work/jobboard_update_2026-11-29.zip`: 수집·검수·패치 코드와 보드 화면
 - `work/server_data_update_2026-11-29.zip`: 공고 변경분과 계정별 회사 조사 자료. 이 파일에는 공고 원문이 들어 있으므로 공개 GitHub에 올리지 않는다.
