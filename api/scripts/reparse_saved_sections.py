@@ -14,7 +14,7 @@ from app.db import SessionLocal
 from app.models import Job
 from scripts.backfill_details import PARSER_VERSION
 from scripts.sync_sheet import canon
-from scripts.text_requirements import parse_sections
+from scripts.text_requirements import _heading, parse_sections
 
 
 FIELDS = ("담당 업무", "필수", "우대", "복지", "전형 절차")
@@ -27,11 +27,27 @@ def candidates(db, source="saramin"):
                 and raw.get("관련도") != "×" and raw.get("원문 본문")):
             continue
         text = raw["원문 본문"]
+        headings = [_heading(line) for line in text.splitlines()]
+        kinds = []
+        for heading in headings:
+            if heading and (not kinds or kinds[-1] != heading[0]):
+                kinds.append(heading[0])
+        # Repeated requirements/preference headings often indicate several roles
+        # combined in one posting. Filling one shared field would mix their rules.
+        if any(kinds.count(kind) > 1 for kind in ("req", "pref")):
+            continue
+        # Flattened HTML tables can put a role name under the requirements header.
+        if text.count("모집부문") > 1 and "Representative projects" in text:
+            continue
         parsed = parse_sections(text)
         fill = {}
         for field in FIELDS:
             value = parsed.get(field)
             if not (gaps.is_blank(raw.get(field)) and value):
+                continue
+            lines = [line.removeprefix("- ").strip() for line in value.splitlines()]
+            if (len(lines) >= 4 and sum(len(line) < 12 for line in lines) > len(lines) / 2
+                    or field == "전형 절차" and any(len(line) < 8 for line in lines)):
                 continue
             if all(line.removeprefix("- ") in text for line in value.splitlines()):
                 fill[field] = value

@@ -1,6 +1,6 @@
 # 11월 29일 로컬 보강 결과 운영 반영
 
-현재 이 PC에서는 Oracle 서버의 SSH 22번 포트가 시간 초과된다. `work/saramin_background_status.json`의 `state`가 `complete`, `site_blocked` 또는 `round_limit`로 바뀐 뒤 Cloud Shell에서 아래 파일 2개를 **Cloud Shell 홈 디렉터리**로 업로드한다. `running` 중에는 데이터 ZIP이 아직 최종본이 아니다. 이 문서는 실행 절차이며, 운영 DB 반영 완료 기록이 아니다.
+현재 이 PC에서는 Oracle 서버의 SSH 22번 포트에 직접 접속할 수 없다. `work/saramin_background_status.json`과 `work/company_background_status.json`의 `state`가 모두 `complete`, `site_blocked` 또는 `round_limit`로 바뀌고, 저장 원문 재분류·패치 충돌 시험을 끝낸 뒤 Cloud Shell에서 아래 파일 2개를 **Cloud Shell 홈 디렉터리**로 업로드한다. `running` 중에는 데이터 ZIP이 아직 최종본이 아니다. 이 문서는 실행 절차이며, 운영 DB 반영 완료 기록이 아니다.
 
 - `work/jobboard_update_2026-11-29.zip`: 수집·검수·패치 코드와 보드 화면
 - `work/server_data_update_2026-11-29.zip`: 공고 변경분과 계정별 회사 조사 자료. 이 파일에는 공고 원문이 들어 있으므로 공개 GitHub에 올리지 않는다.
@@ -47,4 +47,4 @@ sudo docker compose exec -T api python -m scripts.import_company_research --emai
 sudo docker compose exec -T api python -m scripts.import_company_research --email '보드 계정 이메일' --input /srv/files/company_research_2026-11-29.json --apply
 ```
 
-패치에는 11월 28일 사본 대비 공고 920건·공용 자료 5개 키의 변경이 있다. 사람인 재조회는 아직 전체 완료가 아니며, 11월 29일 로컬 DB 기준 활성 공고 1,470건 중 상세 재조회 미시도 1,132건, 필수 공란 765건이 남는다. 운영 DB의 실제 건수는 적용 후 다시 집계해야 한다.
+패치 건수는 회사 배치와 저장 원문 재분류가 끝난 뒤 `work/company_background_status.json` 및 최종 `work/local_patch.json`에서 확인한다. 초기 점검 시점의 920건·1,132건 수치는 현재 패치에 적용하지 않는다. 로컬 이미지 253장과 OCR 출력은 검수 자료이며 이 운영 데이터 ZIP에 포함되지 않는다. 운영 DB의 실제 누락 건수는 적용 후 다시 집계한다.

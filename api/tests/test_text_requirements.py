@@ -52,3 +52,16 @@ def test_conversational_korean_headings_do_not_bleed_into_following_section():
             "⭐ 이런 경험이 있다면 더욱 좋습니다\nPyTorch 경험\n💡 우리가 만드는 것\n의료기기 소개")
     assert parse_sections(text) == {"담당 업무": "- 영상처리 알고리즘 개발",
                                     "필수": "- C++ 경험", "우대": "- PyTorch 경험"}
+
+
+def test_english_headings_and_growth_do_not_bleed_into_previous_section():
+    text = ("THE ROLE\nRobot control\nREQUIREMENTS\nC++ experience\n"
+            "PREFERRED\nROS2 experience\nGROWTH\nCareer path\n"
+            "CONDITIONS\nFull time")
+    assert parse_sections(text) == {"담당 업무": "- Robot control",
+                                    "필수": "- C++ experience", "우대": "- ROS2 experience"}
+
+
+def test_workplace_heading_ends_preferences():
+    text = "우대사항\nPython 경험\n이렇게 일하게 돼요\n재택 근무"
+    assert parse_sections(text) == {"우대": "- Python 경험"}

@@ -318,6 +318,10 @@ def run(root: Path, engines: list[str], presets: list[str], tesseract_psms: list
                             previous = load(record_file)
                             if (previous.get("image_sha256") == image["sha256"]
                                     and previous.get("language") == lang
+                                    and previous.get("versions") == versions
+                                    and previous.get("crop_height") == crop_height
+                                    and previous.get("overlap") == overlap
+                                    and previous.get("psm") == psm
                                     and previous.get("parts")
                                     and all(part.get("error") is None for part in previous["parts"])):
                                 print(f"{job['id']}/{image['index']} {setting}: existing result")
