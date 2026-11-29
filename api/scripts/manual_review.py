@@ -11,8 +11,9 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import Job
+from app import gaps
 
-ALLOWED = {"담당 업무", "필수", "우대", "전형 절차", "근무 위치", "급여"}
+ALLOWED = {"담당 업무", "필수", "우대", "복지", "전형 절차", "근무 위치", "급여"}
 
 
 def run(path: Path, apply: bool = False) -> dict:
@@ -34,7 +35,7 @@ def run(path: Path, apply: bool = False) -> dict:
                 if field not in ALLOWED or not isinstance(quotes, list) or not quotes or any(not isinstance(q, str) or len(q.strip()) < 4 or q not in text for q in quotes):
                     result["rejected"].append({"source_key": item["source_key"], "reason": f"{field}: 원문 근거 없음"})
                     continue
-                if str(raw.get(field) or "").strip():
+                if not gaps.is_blank(raw.get(field)) and raw.get(field) not in ("—", "상세 이미지(원문 확인)"):
                     result["rejected"].append({"source_key": item["source_key"], "reason": f"{field}: 기존 값 보존"})
                     continue
                 raw[field] = "\n".join(f"- {q}" for q in quotes)
