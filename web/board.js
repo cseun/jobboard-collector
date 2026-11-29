@@ -1813,6 +1813,31 @@ document.addEventListener('click', e => {
 
 // ===== 회사 정보 페이지 (#co:회사키) =====
 const COS = DATA.companies || {};
+// 로그인 후 확인한 기업 조사는 공용 DATA가 아닌 계정별 저장소에서 읽는다.
+const CO_RESEARCH = { companies: [] };
+const coResearchOf = name => (CO_RESEARCH.companies || []).find(c => coKey(c.board_company) === coKey(name));
+const researchLink = (label, url) => /^https:\/\//.test(url || '') ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>` : '';
+function companyResearchHtml(name, sec) {
+  const rec = coResearchOf(name); if (!rec) return '';
+  const jp = rec.jobplanet || {}, ca = rec.catch || {}, out = [];
+  if (jp.reviews) {
+    const r = jp.reviews, scores = r.category_scores || {};
+    out.push(sec('📊 잡플래닛 · 기업 리뷰', `<p>⭐ ${esc(r.overall_score)} / 5 · 후기 ${esc(r.count)}건${r.recommend_pct !== undefined ? ` · 추천 ${esc(r.recommend_pct)}%` : ''}</p>${Object.keys(scores).length ? `<p>${Object.entries(scores).map(([k,v]) => `${esc(k.replaceAll('_','/'))} ${esc(v)}`).join(' · ')}</p>` : ''}<p>${esc(r.short_summary || r.status || '')}</p><p class="note">${researchLink('원문 보기', jp.review_url)} · ${esc(CO_RESEARCH.checked_at_kst || '')} 확인</p>`, false));
+  }
+  if (jp.salary || jp.interviews || jp.benefits) {
+    const s = jp.salary || {}, iv = jp.interviews || {}, b = jp.benefits || {};
+    out.push(sec('💰 잡플래닛 · 연봉·면접·복지', `<dl>${s.national_pension_average_krw_10000 ? `<dt>국민연금 기반 평균</dt><dd>${esc(s.national_pension_average_krw_10000)}만원 (${esc(s.national_pension_year)}년) · ${researchLink('출처', jp.salary_url)}</dd>` : ''}${iv.count !== undefined ? `<dt>면접</dt><dd>${esc(iv.count)}건 · 난이도 ${esc(iv.difficulty_5)} / 5 · ${esc(iv.short_summary || '')} ${researchLink('출처', jp.interview_url)}</dd>` : ''}${b.status ? `<dt>복지</dt><dd>${esc(b.status)} ${researchLink('출처', jp.benefits_url)}</dd>` : ''}</dl>`, false));
+  }
+  if (ca.overview || ca.finance) {
+    const o = ca.overview || {}, f = ca.finance || {};
+    out.push(sec('🏢 캐치 · 기업개요·재무평가', `<dl>${[['업종',o.industry],['사원수',o.employees && `${o.employees}명 (${o.employees_as_of})`],['매출',o.revenue_krw_100m && `${o.revenue_krw_100m}억원 (${o.revenue_as_of})`],['평균연봉',o.average_salary_krw_10000 && `${o.average_salary_krw_10000}만원 (${o.salary_as_of})`],['재무평가',f.score && `${f.score}점 (${f.as_of})`],['부채비율',f.debt_ratio_pct && `${f.debt_ratio_pct}%`]].filter(([,v]) => v).map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl><p class="note">${researchLink('기업개요', ca.company_url)} · ${researchLink('재무평가', ca.finance_url)} · ${esc(CO_RESEARCH.checked_at_kst || '')} 확인. 출처별 기준일을 함께 보세요.</p>`, false));
+  }
+  if (ca.interview || ca.reviews) {
+    const iv = ca.interview || {}, rv = ca.reviews || {};
+    out.push(sec('🎤 캐치 · 면접·기업 리뷰', `<dl>${iv.count !== undefined ? `<dt>면접</dt><dd>${esc(iv.count)}건${iv.role ? ` · ${esc(iv.role)}` : ''}${iv.format ? ` · ${esc(iv.format)}` : ''}${iv.role_fit_note ? `<br>${esc(iv.role_fit_note)}` : ''} ${researchLink('출처', ca.interview_url)}</dd>` : ''}${rv.count !== undefined ? `<dt>기업 리뷰</dt><dd>${esc(rv.count)}건 · ${esc(rv.status || '')} ${researchLink('출처', ca.review_url)}</dd>` : ''}</dl>`, false));
+  }
+  return out.join('');
+}
 const NEWS = DATA.companyNews || {}; // 서버가 자동으로 모은 뉴스(회사 짧은 이름 → {updated, items:[{d,t,src,u}]})
 const newsOf = name => { const k = Object.keys(NEWS).find(n => sameCo(n, name)); return k ? (NEWS[k].items || []).slice(0, 10) : []; };
 const sameCo = (a, b) => { const x = coKey(a), y = coKey(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 2 && (x.includes(y) || y.includes(x)))); };
@@ -1867,6 +1892,7 @@ function vCompany(name) {
   </section>
   ${sec('🏢 회사 개요 <span class="pill">사람인 기업정보</span>', d ? dl([['설립·업력', esc(est)], ['사원수', esc(emp ? emp + ' (국민연금 기준)' : '')], ['매출액', esc(sales)], ['기업형태', esc(kind)], ['업종', esc(det['업종'] || '')], ['대표자', esc(det['대표자명'] || '')], ['사업 내용', esc(det['사업내용'] || '')], ['주소', esc(det['주소'] || addr)], ['홈페이지', home ? `<a href="${esc(home)}" target="_blank" rel="noopener">${esc(home)}</a>` : '']]) + `<p class="note">출처: 사람인 기업정보(국민연금 사원수) · ${esc(DATA.companiesUpdated || '')} 확인</p>` : `<p class="note">사람인 기업정보를 아직 모으지 못한 회사입니다(사람인 외 공고 또는 해외 공고). 위 링크로 확인하세요.</p>`)}
   ${js.length && r0 ? sec('💰 연봉', `<p style="margin:0">${salLine(r0)}</p><p class="note" style="margin:4px 0 0">사람인 2025 추정 · 사원(1년차) 기준</p>`) : ''}
+  ${companyResearchHtml(disp, sec)}
   ${(() => { const NJ = x => plain(x).replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|유한책임회사|\s/g, '').replace(/\(.*?\)/g, '').toLowerCase(), JP = DATA.jobplanet || {}, nk = NJ(disp);
     const p = JP[nk] || JP[Object.keys(JP).find(k => nk.startsWith(k) && k.length >= 2) || ''];
     if (!p) return '';
@@ -2192,6 +2218,7 @@ const udGet = async k => { const s = await udCol().doc(k).get(); const d = s && 
     try { const mf = await udGet('myfiles'); if (Array.isArray(mf)) MYF.list = mf; } catch {}
     try { const dr = await udGet('drafts'); if (dr && typeof dr === 'object' && !Array.isArray(dr)) { DRAFT.v = dr; try { store.set('ud-drafts', JSON.stringify({ v: dr })); } catch {} } } catch {}
     try { const ak = await udGet('applyKit'); if (ak && typeof ak === 'object' && typeof ak.text === 'string') AK.v = ak; } catch {}
+    try { const cr = await udGet('companyResearch'); if (cr && Array.isArray(cr.companies)) Object.assign(CO_RESEARCH, cr); } catch {}
     const seeded = {};
     const pick = (k, got, embedded, fallback) => { if (got) return got; if (got === null && UD.owner && embedded && (Array.isArray(embedded) ? embedded.length : Object.keys(embedded).length)) { udSet(k, embedded, 0); seeded[k] = true; return embedded; } return fallback; };
     UPROF = pick('profile', p, DATA.profile, UPROF);
