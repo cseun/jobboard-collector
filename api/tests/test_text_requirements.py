@@ -45,3 +45,10 @@ def test_nothing_found_and_long_sentence_not_heading():
 def test_emoji_variation_selector_starts_new_section():
     text = "채용절차\n서류 → 면접\n🛎️ 유의사항\n서류를 반환하지 않습니다."
     assert parse_sections(text)["전형 절차"] == "- 서류 → 면접"
+
+
+def test_conversational_korean_headings_do_not_bleed_into_following_section():
+    text = ("🧠 이런 일을 합니다\n영상처리 알고리즘 개발\n🚀 이런 분을 찾습니다\nC++ 경험\n"
+            "⭐ 이런 경험이 있다면 더욱 좋습니다\nPyTorch 경험\n💡 우리가 만드는 것\n의료기기 소개")
+    assert parse_sections(text) == {"담당 업무": "- 영상처리 알고리즘 개발",
+                                    "필수": "- C++ 경험", "우대": "- PyTorch 경험"}

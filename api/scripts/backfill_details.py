@@ -23,12 +23,12 @@ from scripts import refresh_status as rs
 from scripts.text_requirements import parse_sections
 
 MAX_TRIES = 2
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 FIELDS = ("담당 업무", "필수", "우대", "복지", "전형 절차")
 
 
 def targets(db, ref: date, limit: int, sources: tuple[str, ...] = ("saramin", "jobkorea"), retry_failed: bool = False,
-            missing_body_only: bool = False) -> list[Job]:
+            missing_body_only: bool = False, retry_errors: bool = False) -> list[Job]:
     out = []
     for j in db.scalars(select(Job).order_by(Job.id.desc())):
         raw = j.raw or {}
@@ -39,7 +39,8 @@ def targets(db, ref: date, limit: int, sources: tuple[str, ...] = ("saramin", "j
             continue
         failed = raw.get("상세 재조회 결과") in ("본문 별도 로딩 또는 읽기 실패", "업무·필수 구분 실패", "요청 오류")
         parser_retry = retry_failed and failed and int(raw.get("상세 파서 버전") or 0) < PARSER_VERSION
-        if raw.get("관련도") == "×" or (raw.get("상세 재조회 시도", 0) >= MAX_TRIES and not parser_retry) or (raw.get("상세 재조회일") == ref.isoformat() and not parser_retry):
+        error_retry = retry_errors and raw.get("상세 재조회 결과") in ("요청 오류", "본문 별도 로딩 또는 읽기 실패") and int(raw.get("상세 재조회 시도") or 0) < MAX_TRIES
+        if raw.get("관련도") == "×" or (raw.get("상세 재조회 시도", 0) >= MAX_TRIES and not parser_retry) or (raw.get("상세 재조회일") == ref.isoformat() and not (parser_retry or error_retry)):
             continue
         if not any(gaps.is_blank(raw.get(k)) for k in FIELDS) and raw.get("원문 본문"):
             continue
@@ -110,13 +111,13 @@ def fill(j: Job, info: dict, ref: date) -> str:
 
 
 def run(apply=False, max_n=20, fetch=None, ref=None, sources=("saramin", "jobkorea"), retry_failed=False,
-        missing_body_only=False) -> dict:
+        missing_body_only=False, retry_errors=False) -> dict:
     ref = ref or today_kst()
     init_db()
     fetch = fetch or co.Fetcher(max_requests=max_n * 3 + 5).get
     result = {"대상": 0, "결과": {}, "오류": [], "사이트 요청": 0}
     with SessionLocal() as db:
-        todo = targets(db, ref, max_n, tuple(sources), retry_failed, missing_body_only)
+        todo = targets(db, ref, max_n, tuple(sources), retry_failed, missing_body_only, retry_errors)
         result["대상"] = len(todo)
         result["예시"] = [f"{j.company} — {j.title}" for j in todo[:5]]
         if not apply:
@@ -178,12 +179,14 @@ def main(argv=None) -> int:
     p.add_argument("--source", choices=("saramin", "jobkorea", "all"), default="all")
     p.add_argument("--retry-failed", action="store_true", help="기존 본문 읽기·항목 구분 실패 공고를 새 본문 경로로 다시 시험")
     p.add_argument("--missing-body-only", action="store_true", help="저장된 원문 본문이 없는 공고만 처리")
+    p.add_argument("--retry-errors", action="store_true", help="같은 날 요청 오류·본문 읽기 실패만 1회 재시도")
     args = p.parse_args(argv)
     if args.max < 1 or args.max > 200:
         p.error("--max는 1~200")
     sources = ("saramin", "jobkorea") if args.source == "all" else (args.source,)
     result = run(apply=args.apply, max_n=args.max, sources=sources,
-                 retry_failed=args.retry_failed, missing_body_only=args.missing_body_only)
+                 retry_failed=args.retry_failed, missing_body_only=args.missing_body_only,
+                 retry_errors=args.retry_errors)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 2 if result.get("중단") else 0
 

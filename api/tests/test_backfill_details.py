@@ -60,3 +60,17 @@ def test_missing_source_body_is_prioritized_before_limit(client):
         db.commit()
         assert [j.id for j in bd.targets(db, TODAY, 1)] == [empty.id]
         assert [j.id for j in bd.targets(db, TODAY, 1, missing_body_only=True)] == [empty.id]
+
+
+def test_retry_errors_only_retries_once_on_same_day(client):
+    with SessionLocal() as db:
+        retry = _job({"상세 재조회 결과": "요청 오류", "상세 재조회일": TODAY.isoformat(), "상세 재조회 시도": 1})
+        image = _job({"상세 재조회 결과": "이미지 OCR 검증 대기", "상세 재조회일": TODAY.isoformat(), "상세 재조회 시도": 1})
+        image.source_key = "https://www.jobkorea.co.kr/Recruit/GI_Read/124"
+        db.add_all([retry, image])
+        db.commit()
+        assert bd.targets(db, TODAY, 10, retry_errors=False) == []
+        assert [j.id for j in bd.targets(db, TODAY, 10, retry_errors=True)] == [retry.id]
+        retry.raw = {**retry.raw, "상세 재조회 시도": 2}
+        db.commit()
+        assert bd.targets(db, TODAY, 10, retry_errors=True) == []

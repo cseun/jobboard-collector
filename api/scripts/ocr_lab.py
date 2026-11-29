@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import quote, urlsplit, urlunsplit
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -66,7 +67,11 @@ def read_source(source: dict[str, str]) -> bytes:
         url = source["url"]
         if not url.startswith("https://"):
             raise ValueError("Image URLs must use HTTPS")
-        req = urllib.request.Request(url, headers={"User-Agent": "jobboard-ocr-lab/1.0"})
+        parts = urlsplit(url)
+        request_url = urlunsplit((parts.scheme, parts.netloc,
+                                 quote(parts.path, safe="/%:@-._~!$&'()*+,;="),
+                                 quote(parts.query, safe="=&%/:?+@-._~!$'()*+,;"), ""))
+        req = urllib.request.Request(request_url, headers={"User-Agent": "jobboard-ocr-lab/1.0"})
         with urllib.request.urlopen(req, timeout=30) as response:
             if not response.url.startswith("https://"):
                 raise ValueError("Redirected to a non-HTTPS URL")
@@ -208,10 +213,12 @@ def select_sample(root: Path, tune: list[str], holdout: list[str]) -> None:
 def sample_ids(root: Path, split: str | None) -> set[str] | None:
     path = root / "sample.json"
     if path.exists():
+        if split == "all":
+            return None
         if split is None:
             raise ValueError("Choose --split tune or --split holdout for the fixed sample")
         return set(load(path)[split])
-    if split is not None:
+    if split not in (None, "all"):
         raise ValueError("Create a fixed sample with select before using --split")
     return None
 
@@ -270,7 +277,7 @@ def merge_exact_overlap(texts: list[str]) -> str:
 
 
 def run(root: Path, engines: list[str], presets: list[str], tesseract_psms: list[int], lang: str,
-        split: str | None = None) -> None:
+        split: str | None = None, resume: bool = False) -> None:
     selected = sample_ids(root, split)
     from PIL import Image
 
@@ -306,6 +313,15 @@ def run(root: Path, engines: list[str], presets: list[str], tesseract_psms: list
                     for psm in psms:
                         setting = f"{engine}_{preset}" + (f"_psm{psm}" if psm is not None else "")
                         folder = root / "runs" / job["id"] / str(image["index"]) / setting
+                        record_file = folder / "run.json"
+                        if resume and record_file.exists() and (folder / "merged_exact.txt").exists():
+                            previous = load(record_file)
+                            if (previous.get("image_sha256") == image["sha256"]
+                                    and previous.get("language") == lang
+                                    and previous.get("parts")
+                                    and all(part.get("error") is None for part in previous["parts"])):
+                                print(f"{job['id']}/{image['index']} {setting}: existing result")
+                                continue
                         folder.mkdir(parents=True, exist_ok=True)
                         texts, records = [], []
                         for part_no, (top, bottom) in enumerate(parts, 1):
@@ -392,7 +408,8 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=0, help="Maximum jobs for export-db; 0 means all")
     parser.add_argument("--tune", nargs="+", help="Job IDs for adjusting OCR settings")
     parser.add_argument("--holdout", nargs="+", help="Job IDs reserved for final verification")
-    parser.add_argument("--split", choices=["tune", "holdout"], help="Fixed sample group for run or evaluate")
+    parser.add_argument("--split", choices=["tune", "holdout", "all"], help="Fixed sample group, or explicitly run all images")
+    parser.add_argument("--resume", action="store_true", help="Skip OCR outputs for unchanged original images")
     args = parser.parse_args()
     if args.command == "export-db":
         export_db_manifest(args.root, args.limit)
@@ -413,7 +430,7 @@ def main() -> None:
         presets = args.presets.split(",")
         if set(engines) - {"tesseract", "paddle"} or set(presets) - set(PRESETS):
             parser.error("Unknown engine or preset")
-        run(args.root, engines, presets, [int(x) for x in args.psms.split(",")], args.lang, args.split)
+        run(args.root, engines, presets, [int(x) for x in args.psms.split(",")], args.lang, args.split, args.resume)
     else:
         evaluate(args.root, args.split)
 
