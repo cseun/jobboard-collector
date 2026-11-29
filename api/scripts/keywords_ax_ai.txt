@@ -1,0 +1,28 @@
+# AX·제조·스마트팩토리·로봇 분야 AI 직무 검색어(한 줄에 하나). # 로 시작하면 무시.
+# 사용: python -m scripts.collect --source saramin,jobkorea --keywords-file scripts/keywords_ax_ai.txt --watch-file scripts/watch_ax_ai.txt
+AX 엔지니어
+AX 기획
+AX 컨설턴트
+AI 전환 AX
+제조 AI
+제조 데이터 AI
+스마트팩토리 AI
+스마트공장 AI
+공장 AI 엔지니어
+생산 AI
+품질 AI 비전
+머신러닝 엔지니어 제조
+AI 엔지니어 제조
+AI 엔지니어 로봇
+로봇 AI
+로봇 AI 엔지니어
+Physical AI 엔지니어
+로봇 비전 AI
+컴퓨터 비전 엔지니어 로봇
+딥러닝 엔지니어 로봇
+강화학습 로봇
+디지털 트윈 엔지니어
+MES AI
+생성형 AI 제조
+LLM 제조
+AI 솔루션 엔지니어 제조
