@@ -69,8 +69,13 @@ def company_key(name):
     return re.sub(r"\(주\)|㈜|주식회사|[\s()·-]", "", name or "").lower()
 
 
+def is_ls_itc(name):
+    key = company_key(name)
+    return "엘에스아이티씨" in key or "lsitc" in key
+
+
 def is_parent(job):
-    if company_key(job.company) not in {"엘에스아이티씨", "lsitc"}:
+    if not is_ls_itc(job.company):
         return False
     blob = " ".join((job.source_key, str((job.raw or {}).get("원문 URL", "")), job.title))
     return ("134608" in blob or "55586393" in blob or
@@ -125,7 +130,7 @@ def add_jobs(db, apply=False, now=None):
                "parent_ids": [j.id for j in parents], "roles": []}
     for role in ROLES:
         existing = next((j for j in jobs if j.source_key == role["key"] or
-                         (company_key(j.company) in {"엘에스아이티씨", "lsitc"} and
+                         (is_ls_itc(j.company) and
                           j.title.strip() == role["title"])), None)
         raw = raw_for(role, now)
         outcome["roles"].append({"title": role["title"], "source_key": role["key"],
