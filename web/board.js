@@ -1819,14 +1819,24 @@ const coResearchOf = name => (CO_RESEARCH.companies || []).find(c => coKey(c.boa
 const researchLink = (label, url) => /^https:\/\//.test(url || '') ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>` : '';
 function companyResearchHtml(name, sec) {
   const rec = coResearchOf(name); if (!rec) return '';
-  const jp = rec.jobplanet || {}, ca = rec.catch || {}, out = [];
+  const jp = rec.jobplanet || {}, ca = rec.catch || {}, jk = rec.jobkorea || {}, out = [];
   if (jp.reviews) {
     const r = jp.reviews, scores = r.category_scores || {};
-    out.push(sec('📊 잡플래닛 · 기업 리뷰', `<p>⭐ ${esc(r.overall_score)} / 5 · 후기 ${esc(r.count)}건${r.recommend_pct !== undefined ? ` · 추천 ${esc(r.recommend_pct)}%` : ''}</p>${Object.keys(scores).length ? `<p>${Object.entries(scores).map(([k,v]) => `${esc(k.replaceAll('_','/'))} ${esc(v)}`).join(' · ')}</p>` : ''}<p>${esc(r.short_summary || r.status || '')}</p><p class="note">${researchLink('원문 보기', jp.review_url)} · ${esc(CO_RESEARCH.checked_at_kst || '')} 확인</p>`, false));
+    out.push(sec('📊 잡플래닛 · 기업 리뷰', `<p>${r.overall_score !== undefined ? `⭐ ${esc(r.overall_score)} / 5 · ` : ''}후기 ${esc(r.count)}건${r.recommend_pct !== undefined ? ` · 추천 ${esc(r.recommend_pct)}%` : ''}</p>${Object.keys(scores).length ? `<p>${Object.entries(scores).map(([k,v]) => `${esc(k.replaceAll('_','/'))} ${esc(v)}`).join(' · ')}</p>` : ''}<p>${esc(r.short_summary || r.status || '')}</p><p class="note">${researchLink('원문 보기', jp.review_url)} · ${esc(CO_RESEARCH.checked_at_kst || '')} 확인</p>`, false));
   }
   if (jp.salary || jp.interviews || jp.benefits) {
     const s = jp.salary || {}, iv = jp.interviews || {}, b = jp.benefits || {};
-    out.push(sec('💰 잡플래닛 · 연봉·면접·복지', `<dl>${s.national_pension_average_krw_10000 ? `<dt>국민연금 기반 평균</dt><dd>${esc(s.national_pension_average_krw_10000)}만원 (${esc(s.national_pension_year)}년) · ${researchLink('출처', jp.salary_url)}</dd>` : ''}${iv.count !== undefined ? `<dt>면접</dt><dd>${esc(iv.count)}건 · 난이도 ${esc(iv.difficulty_5)} / 5 · ${esc(iv.short_summary || '')} ${researchLink('출처', jp.interview_url)}</dd>` : ''}${b.status ? `<dt>복지</dt><dd>${esc(b.status)} ${researchLink('출처', jp.benefits_url)}</dd>` : ''}</dl>`, false));
+    const submitted = s.user_submitted_developer_average_krw_10000 || s.user_submitted_web_developer_average_krw_10000;
+    out.push(sec('💰 잡플래닛 · 연봉·면접·복지', `<dl>${s.national_pension_average_krw_10000 ? `<dt>국민연금 기반 평균</dt><dd>${esc(s.national_pension_average_krw_10000)}만원 (${esc(s.national_pension_year)}년) · ${researchLink('출처', jp.salary_url)}</dd>` : ''}${submitted ? `<dt>개발 직종 사용자 입력</dt><dd>${esc(submitted)}만원 · 입력 ${esc(s.user_submitted_count)}건${s.note ? ` · ${esc(s.note)}` : ''} · ${researchLink('출처', jp.salary_url)}</dd>` : ''}${iv.count !== undefined ? `<dt>면접</dt><dd>${esc(iv.count)}건 · 난이도 ${esc(iv.difficulty_5)} / 5 · ${esc(iv.short_summary || '')} ${researchLink('출처', jp.interview_url)}</dd>` : ''}${b.status ? `<dt>복지</dt><dd>${b.rating_5 ? `평점 ${esc(b.rating_5)} / 5 · ` : ''}${esc(b.rated_item_count)}건 · ${esc(b.status)}${Array.isArray(b.reported_items) && b.reported_items.length ? `<br>사용 후기 항목: ${esc(b.reported_items.join(' · '))}` : ''} ${researchLink('출처', jp.benefits_url)}</dd>` : ''}</dl>`, false));
+  }
+  if (jk.salary || jk.benefits) {
+    const s = jk.salary || {}, b = jk.benefits || {};
+    const labels = [['신입 초봉', s.new_hire_krw_10000], ['대졸 초임', s.college_krw_10000], ['회사 전체 평균', s.company_average_krw_10000]];
+    out.push(sec('💼 잡코리아 · 연봉·복지', `<dl>${labels.filter(([,v]) => v).map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}만원${s.as_of ? ` (${esc(s.as_of)}년 기준)` : ''} · ${researchLink('출처', jk.salary_url || jk.company_url)}</dd>`).join('')}${Object.entries(b.categories || {}).map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(Array.isArray(v) ? v.join(' · ') : v)}</dd>`).join('')}</dl><p class="note">${esc(s.note || b.note || '')} ${researchLink('기업정보 원문', jk.company_url)}</p>`, false));
+  }
+  if (rec.role_salary && Array.isArray(rec.role_salary.items)) {
+    const s = rec.role_salary;
+    out.push(sec('🧑‍💻 직무별 명시 초봉', `<dl>${s.items.map(x => `<dt>${esc(x.role)}</dt><dd>신입 ${esc(x.starting_krw_10000)}만원 · ${esc(x.education || '')}</dd>`).join('')}</dl><p class="note">${esc(s.note || '')} · ${researchLink('공고 원문', s.source_url)}</p>`, false));
   }
   if (ca.overview || ca.finance) {
     const o = ca.overview || {}, f = ca.finance || {};

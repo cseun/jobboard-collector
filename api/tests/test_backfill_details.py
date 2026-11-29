@@ -49,3 +49,14 @@ def test_failed_job_can_be_retried_after_parser_change_and_closed_job_is_not_enr
     with SessionLocal() as db:
         j = db.query(Job).one()
         assert j.status == "마감" and "원문 본문" not in j.raw
+
+
+def test_missing_source_body_is_prioritized_before_limit(client):
+    with SessionLocal() as db:
+        empty = _job({"원문 본문": ""})
+        saved = _job({"원문 본문": "주요업무\n로봇 개발\n필수 요건\nC++ 경험"})
+        saved.source_key = "https://www.jobkorea.co.kr/Recruit/GI_Read/124"
+        db.add_all([empty, saved])
+        db.commit()
+        assert [j.id for j in bd.targets(db, TODAY, 1)] == [empty.id]
+        assert [j.id for j in bd.targets(db, TODAY, 1, missing_body_only=True)] == [empty.id]

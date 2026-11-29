@@ -8,7 +8,7 @@ from app.models import Job, SharedData
 from scripts import local_patch
 
 
-def test_apply_preserves_server_changes_and_reports_conflict(monkeypatch, tmp_path):
+def test_apply_rolls_back_entire_patch_on_conflict(monkeypatch, tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'server.sqlite'}")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -29,10 +29,12 @@ def test_apply_preserves_server_changes_and_reports_conflict(monkeypatch, tmp_pa
     with Session(engine) as db:
         assert db.scalar(db.query(Job).filter(Job.source_key == "saramin:1").statement).status == "접수중"
     applied = local_patch.apply(patch, commit=True)
-    assert applied["conflict_count"] == 2 and applied["shared_changed"] == 1
+    assert applied["conflict_count"] == 2 and applied["shared_changed"] == 0
+    assert applied["shared_changed_would_change"] == 1
+    assert applied["mode"] == "충돌로 전체 미적용"
     with Session(engine) as db:
         job = db.scalar(db.query(Job).filter(Job.source_key == "saramin:1").statement)
-        assert job.status == "마감"
+        assert job.status == "접수중"
         assert job.raw["필수"] == "수기 입력"
-        assert job.raw["우대"] == "Python"
-        assert db.get(SharedData, "companies").value == {"A": {"업종": "기존 수기"}, "B": {"업종": "로봇"}}
+        assert job.raw["우대"] == ""
+        assert db.get(SharedData, "companies").value == {"A": {"업종": "기존 수기"}}

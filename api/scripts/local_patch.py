@@ -131,10 +131,15 @@ def apply(patch: Path, commit: bool = False) -> dict:
                 else:
                     entry.value = pair["after"]
                 stats["shared_changed"] += 1
-        if commit:
+        if commit and not stats["conflicts"]:
             db.commit()
         else:
             db.rollback()
+            if commit and stats["conflicts"]:
+                stats["mode"] = "충돌로 전체 미적용"
+                for field in ("jobs_changed", "fields_changed", "shared_changed"):
+                    stats[f"{field}_would_change"] = stats[field]
+                    stats[field] = 0
     stats["conflict_count"] = len(stats["conflicts"])
     stats["conflicts"] = stats["conflicts"][:30]
     return stats

@@ -40,3 +40,8 @@ def test_mixed_heading_is_not_split():
 def test_nothing_found_and_long_sentence_not_heading():
     assert parse_requirements("") == {}
     assert parse_requirements("저희 회사는 자격요건을 엄격히 봅니다. 많은 지원 바랍니다.") == {}
+
+
+def test_emoji_variation_selector_starts_new_section():
+    text = "채용절차\n서류 → 면접\n🛎️ 유의사항\n서류를 반환하지 않습니다."
+    assert parse_sections(text)["전형 절차"] == "- 서류 → 면접"
