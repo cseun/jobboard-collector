@@ -54,6 +54,9 @@ SW 테스트·검증(QA), AI·LLM·에이전트·RAG·생성형 AI·AX 엔지니
 - 직무명에는 회사명·채용 문구(채용·모집·구인)·기간·급여·지역·장식 기호를 넣지 않는다.
 - 약어는 대문자로 쓴다: SW, HW, AI, ML, LLM. 소프트웨어→SW, 하드웨어→HW, 인공지능→AI.
 - 제목에 없는 직무명·단어를 만들지 않는다. 복수 직무면 제목의 첫 직무만 쓴다.
+- 기술명(C++, C#, Python, ROS, OpenCV, PLC, MFC 등)은 제목에 있으면 반드시 남긴다.
+- 회사 고유 제품명(예: GenOS)은 빼도 된다. 자격·업무 내용은 본문에 따로 남아 있다.
+- 연차가 범위(예: 3~6년)면 최소값으로 쓴다: 경력 3년 이상.
 - 30자 안팎으로 짧게.
 
 [규칙]
@@ -101,6 +104,7 @@ def tag_relevance(raw: dict, v: str) -> dict:
 
 TITLE_TAG_OK = re.compile(r" \((신입/경력|신입|경력|인턴|경력 \d+년 (?:이상|이하))\)$")
 TITLE_NEW_TERMS = {"sw", "hw", "ai", "ml", "llm", "rag", "ax", "qa", "plc", "mes", "ros", "amr", "fae", "cs", "r&d"}
+TECH_TERMS = ["c++", "c#", "c/c++", "python", "ros2", "ros", "opencv", "plc", "mfc", ".net", "java", "linux", "unity", "tensorflow", "pytorch", "cuda", "stm32", "esp32", "rtos", "matlab"]
 TITLE_BAD = re.compile(r"채용|모집|구인|합니다|입니다|습니다|해요")
 
 
@@ -128,9 +132,14 @@ def valid_title(t: str, orig: str) -> bool:
     for a, b in zip(toks, toks[1:]):          # 원문에 없는 띄어쓰기로 한 단어를 쪼갠 경우만 거부 ('자 율주행')
         if (a + b).lower() in base_nospace and f"{a} {b}".lower() not in base_sp:
             return False
-    if m:                                     # 연차 표기는 원문에 있는 숫자·표기와 같아야 함
+    orig_flat = re.sub(r"[\s()]", "", orig or "").lower()
+    if m:                                     # 연차는 원문에 있는 값과 같아야 함(범위 3~6년이면 최소 3년)
         yrs = re.search(r"경력\s*(\d+)\s*년", m.group(1))
-        if yrs and f"경력{yrs.group(1)}년" not in re.sub(r"[\s()]", "", orig or ""):
+        if yrs and not re.search(r"(?<!\d)" + yrs.group(1) + r"(?:~\d+)?년", orig_flat):
+            return False
+    t_low = t.lower()
+    for term in TECH_TERMS:                   # 기술명은 원래 제목에 있으면 빠지면 안 됨
+        if term in (orig or "").lower() and term not in t_low:
             return False
     return True
 

@@ -190,5 +190,13 @@ def test_fix_title_normalizes_spacing_and_semicolon():
 def test_valid_title_rejects_split_words_and_unsupported_years():
     from scripts.title_judge import valid_title
     assert not valid_title("자 율주행 연구원", "자율주행 연구원")
-    assert not valid_title("UAV 엔지니어 (경력 3년 이상)", "항공/로보틱스 엔지니어(UAV 3~6년)")
+    assert valid_title("UAV 엔지니어 (경력 3년 이상)", "항공/로보틱스 엔지니어(UAV 3~6년)")   # 범위는 최소값 기준
+    assert not valid_title("UAV 엔지니어 (경력 5년 이상)", "항공/로보틱스 엔지니어(UAV 3~6년)")
     assert valid_title("데이터 AI 엔지니어 (경력 3년 이상)", "데이터·AI 엔지니어 경력(3년 이상)")
+
+
+def test_valid_title_keeps_tech_names():
+    from scripts.title_judge import valid_title
+    assert not valid_title("머신비전 개발", "머신비전 C++/C# 개발")
+    assert valid_title("머신비전 C++/C# 개발", "머신비전 C++/C# 개발")
+    assert valid_title("머신비전 SW 개발자", "머신비전 SW 개발자(GenOS)")   # 고유 제품명은 빠져도 됨
