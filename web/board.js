@@ -9,6 +9,9 @@ function md(s) {
   return h.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">링크</a>');
 }
 const plain = s => String(s ?? '').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+const normQ = s => String(s ?? '').trim().replace(/\s+/g, ' ');
+const jobIdOf = u => { const m = String(u ?? '').match(/(?:rec_idx=|\/wd\/|GI_Read\/)(\d+)/); return m ? m[1] : ''; };
+const jobIdQuery = s => { const q = normQ(s); if (/^\d{5,}$/.test(q)) return q; const m = q.match(/rec_idx=(\d+)|\/wd\/(\d+)|GI_Read\/(\d+)/); return m ? (m[1] || m[2] || m[3]) : ''; };
 const linksOf = s => [...String(s ?? '').matchAll(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g)].map(m => ({ t: m[1], u: m[2] }))
   .concat([...String(s ?? '').replace(/\[[^\]]+\]\([^)]*\)/g, '').matchAll(/https?:\/\/[^\s)|]+/g)].map(m => ({ t: '원문', u: m[0] })));
 const POOL_ON = false; // 공유 빌드에서만 true — 기여자 공용 공고 저장소
@@ -184,10 +187,11 @@ function fitBox(j) {
 }
 function jobCard(j, opts = {}) {
   const r = j.r, links = linksOf(r['원문 URL']), q = reqOf(j), k = prepKey(j), fp = fitParts(j);
+  const jid = links.map(l => jobIdOf(l.u)).find(Boolean) || '';
   const fq = a => a.map(g => g.split('|').join(' 또는 ')).join(' · ');
   return `<details class="card${apCls(j)}" data-jk="${esc(k)}"><summary class="js3">${ddayBox(j.dd, r['마감(KST)'])}
     <div class="head"><div class="co">${coA(j.company)}${j.isNew ? `<span class="pill new">신규 · ${r['등록일'] ? esc(mdOf(r['등록일'])) + ' 등록' : r['최초 수집'] && !r['최초 수집 추정'] ? esc(mdOf(r['최초 수집'])) + ' 수집' : esc(r['최종 확인']) + ' 확인'}</span>` : ''}${j.listOnly ? '<span class="pill">목록만 확인</span>' : ''}${trackPill(r)}${pfPill(j)}${opts.tag || ''}</div>
-    <div class="role">${esc(j.title)}</div>
+    <div class="role">${esc(j.title)}${jid ? ` <button type="button" class="job-copy" data-jid="${esc(jid)}" title="공고 주소 복사" aria-label="공고 주소 복사">🔗</button>` : ''}</div>
     <div class="meta"><span>${esc(plain(r['근무 위치']))}${j.area && j.area !== '미확인' ? ` · ${esc(j.area)}` : ''}</span><span>·</span><span>${esc(plain(r['신입·경력']))}</span>${/인턴|계약직/.test(empOf(j)) ? `<span class="pill warn" title="고용형태: ${esc(empOf(j))}">💼 ${esc(empOf(j))}</span>` : ''}${j.fit ? `<span class="pill ${j.fit === 'high' ? 'high' : j.fit === 'mid' ? 'mid' : ''}">${FIT_LABEL[j.fit]} · ✅${fp.good.length}${fp.gap ? ` ❌${fp.gap.length}` : ''}</span>` : ''}${eduFlag(r)}</div>
     ${r['분야'] ? `<div class="meta"><span>${esc(r['분야'].join(' · '))}</span><span>·</span><span>🧩 ${esc(r['직무 분류'].join(' · '))}</span></div>` : ''}
     ${coLine(r)}</div>${apSide(j)}</summary>
@@ -278,7 +282,8 @@ function pgWire() {
 function vDomestic() {
   const visibleJobs = CLOSED_SHOW ? closedJobs : openJobs;
   const regions = [...new Set(visibleJobs.map(j => j.region))].sort((a, b) => a.localeCompare(b, 'ko'));
-  const q = state.q.trim().toLowerCase();
+  const jid = jobIdQuery(state.q);
+  const q = jid ? '' : normQ(state.q).toLowerCase();
   const areaCount = {}; visibleJobs.filter(j => !state.region || j.region === state.region).forEach(j => areaCount[j.area] = (areaCount[j.area] || 0) + 1);
   const areas = Object.keys(areaCount).sort((a, b) => areaCount[b] - areaCount[a] || a.localeCompare(b, 'ko'));
   if (state.area && !areaCount[state.area]) state.area = '';
@@ -301,7 +306,7 @@ function vDomestic() {
   };
   const dueOk = j => !state.due || (state.due === '7' ? (j.dd !== null && j.dd >= 0 && j.dd <= 7) : j.dd === +state.due.slice(1));
   const nHid = visibleJobs.filter(isHid).length;
-  const base = visibleJobs.filter(j => (HID_SHOW ? isHid(j) : !isHid(j)) && dueOk(j) && (!state.high || j.fit === 'high') && (!state.region || j.region === state.region) && (!state.area || j.area === state.area) && (!q || JSON.stringify(j.r).toLowerCase().includes(q)));
+  const base = visibleJobs.filter(j => (HID_SHOW ? isHid(j) : !isHid(j)) && dueOk(j) && (!state.high || j.fit === 'high') && (!state.region || j.region === state.region) && (!state.area || j.area === state.area) && (!jid || linksOf(j.r['원문 URL']).some(l => jobIdOf(l.u) === jid)) && (!q || JSON.stringify(j.r).toLowerCase().includes(q)));
   const catN = {}, roleN = {}; base.filter(j => selHas(rolesOf(j), state.role)).forEach(j => catsOf(j).forEach(c => catN[c] = (catN[c] || 0) + 1)); base.filter(j => selHas(catsOf(j), state.cat)).forEach(j => rolesOf(j).forEach(c => roleN[c] = (roleN[c] || 0) + 1));
   const cats = (DATA.catOrder || []).concat(['미분류']).filter(c => catN[c] || selOn(state.cat, c)), roles = (DATA.roleOrder || []).filter(c => c !== '필드엔지니어').concat(['필드엔지니어', '미분류']).filter(c => roleN[c] || selOn(state.role, c));
   const EDU = { no4: ['🎓 대졸·석사 요건 제외', e => !/4년제 요건|^(석사|박사) 요건/.test(e)], jc: ['🎓 초대졸 지원 가능 확인만', e => /초대졸|고졸|무관/.test(e)], free: ['🎓 학력 무관만', e => /무관|고졸/.test(e)] };
@@ -341,7 +346,7 @@ function vDomestic() {
       <div><b>${openJobs.length}</b><span>접수 중</span></div>
       <div class="sum-btn" role="button" tabindex="0" data-jl="||new" title="신규 공고 먼저 보기"><b>${openJobs.filter(j => j.isNew).length}</b><span>신규 ›</span></div></div>
     <div class="filters f-main">
-      <input type="search" id="q" placeholder="기업·직무·기술 검색 (예: ROS, C#)" value="${esc(state.q)}" aria-label="공고 검색">
+      <input type="search" id="q" placeholder="기업·직무·기술 검색 (예: ROS, C#)" value="${esc(state.q)}" aria-label="공고 검색"><button type="button" class="mk-btn" id="qGo">검색</button>
       <select id="region" aria-label="지역">${['', ...regions].map(x => `<option value="${esc(x)}" ${x === state.region ? 'selected' : ''}>${x || '📍 전체 지역'}</option>`).join('')}</select>
       ${state.region ? `<select id="area" aria-label="상세 지역">${['', ...areas].map(x => `<option value="${esc(x)}" ${x === state.area ? 'selected' : ''}>${x ? `${esc(x)} (${areaCount[x]})` : '상세 지역 전체'}</option>`).join('')}</select>` : ''}
       ${msHtml('role', '🧩 직무', roles, state.role, roleN)}
@@ -369,7 +374,9 @@ function vDomestic() {
     ${pgl.secs.map(g => `<section class="group"><h2>${g.name}<span class="n">${g.n}</span>${g.cont ? '<span class="pg-cont">이어서</span>' : ''}</h2>${g.js.map(j => jobCard(j, { why: state.sort === 'fit' })).join('')}</section>`).join('')}${pgBar(pgl)}${pgl.secs.length ? '' : (state.q.trim() ? creqPanel(state.q) : '<div class="empty">조건에 맞는 공고가 없습니다. 검색어나 필터를 바꿔 보세요.</div>')}
     ${list.length && state.q.trim() && !list.some(j => sameCo(j.company, state.q.trim())) ? creqPanel(state.q, true) : ''}
     <p class="note">카드를 누르면 담당 업무·필수·우대 조건과 연봉(공고·회사 평균 추정)이 펼쳐집니다. 마감일은 KST 기준이며 매체·조기마감에 따라 달라질 수 있으니 지원 전 원문을 확인하세요.</p>`;
-  $('#q').oninput = e => { state.q = e.target.value; store.set('q', state.q); clearTimeout(vDomestic.t); vDomestic.t = setTimeout(() => { const p = e.target.selectionStart; vDomestic(); const el = $('#q'); el.focus(); el.setSelectionRange(p, p); }, 250); };
+  const applyQ = () => { state.q = normQ($('#q').value); store.set('q', state.q); vDomestic(); };
+  $('#q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); applyQ(); } };
+  $('#qGo').onclick = applyQ;
   $('#region').onchange = e => { state.region = e.target.value; store.set('region', state.region); vDomestic(); };
   $('#area').onchange = e => { state.area = e.target.value; store.set('area', state.area); vDomestic(); };
   msBind('cat', 'cat');
@@ -6630,5 +6637,10 @@ $('#helpBtn').onclick = () => show('help');
 $('#backBtn').onclick = goBack;
 function acctAvatar() { try { const r = ((UPROF || {})['기본 정보'] || []).find(x => /이름|성명/.test(plain(x['항목']))); const n = r ? plain(r['내용']).replace(/\(.*?\)/g, '').trim() : ''; $('#acctBtn').textContent = n ? (/^[가-힣]{3}$/.test(n) ? n.slice(1) : n.slice(0, 2)) : '👤'; } catch {} }
 acctAvatar(); setTimeout(acctAvatar, 2500); setTimeout(acctAvatar, 6000);
-show(location.hash.slice(1));
+const JOB_P = new URLSearchParams(location.search).get('job');
+if (JOB_P) { state.q = normQ(JOB_P); store.set('q', state.q); history.replaceState(null, '', location.pathname + location.search + '#domestic'); show('domestic'); } else show(location.hash.slice(1));
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.job-copy'); if (!b) return; e.preventDefault(); e.stopPropagation();
+  const url = location.origin + location.pathname + '?job=' + b.dataset.jid;
+  const done = () => { b.textContent = '✓'; setTimeout(() => { b.textContent = '🔗'; }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => prompt('주소를 복사하세요', url)); else prompt('주소를 복사하세요', url); }, true);
 if (POOL_ON) poolLoad();
