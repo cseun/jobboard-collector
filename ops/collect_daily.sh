@@ -48,10 +48,6 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     echo "--- 이미지 공고 직무 분할(하루 최대 ${IMAGE_ROLES_MAX:-20}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.role_split --images --max "${IMAGE_ROLES_MAX:-20}" --apply
   fi
-  if [ "${FILL_MAX:-10}" != "0" ]; then
-    echo "--- 빈칸 채우기(최대 ${FILL_MAX:-10}건) ---"
-    timeout 3600 docker compose exec -T api python -m scripts.fill_gaps --apply --max "${FILL_MAX:-10}" $EMAIL_OPT
-  fi
   if [ "${PREP_MAX:-3}" != "0" ]; then
     echo "--- 지원 준비 요청 처리(최대 ${PREP_MAX:-3}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.prep_jobs --apply --max "${PREP_MAX:-3}" $EMAIL_OPT
