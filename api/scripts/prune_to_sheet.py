@@ -44,7 +44,10 @@ def main(argv=None) -> int:
         return 2
     with SessionLocal() as db:
         jobs = list(db.query(Job).all())
-        drop = [j for j in jobs if canon(j.source_key) not in keep]
+        # 직무 분할로 만든 공고(원본 '합본 공고 키'가 있음)는 시트에 없어도 남긴다
+        drop = [j for j in jobs if canon(j.source_key) not in keep and not (j.raw or {}).get('합본 공고 키')]
+        protected = sum(1 for j in jobs if canon(j.source_key) not in keep and (j.raw or {}).get('합본 공고 키'))
+        print(f'직무 분할 공고(보호): {protected}건')
         kept = len(jobs) - len(drop)
         print(f"DB 공고 {len(jobs)}건 → 남김 {kept}건, 삭제 {len(drop)}건")
         for j in drop[:10]:
