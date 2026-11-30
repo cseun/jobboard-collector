@@ -100,6 +100,7 @@ def import_roles(db, payload: dict, apply: bool = False) -> dict:
             raw["신입·경력"] = str(role["career"]).strip()
         if role.get("education"):
             raw["학력 요건"] = str(role["education"]).strip()
+        raw.setdefault("근무 위치", "미확인")       # 원본에 근무지가 없어도 직무 공고를 만들 수 있게
         raw.update(ss.classify(title, parent.company))
         # 원문 URL은 같은 링크를 유지하지만 source_key는 직무마다 독립적으로 만든다.
         planned.append((key, raw, old))

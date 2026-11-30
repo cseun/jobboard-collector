@@ -11,6 +11,7 @@
 """
 import argparse
 import json
+import re
 
 from scripts import multi_role as mr
 from scripts import sync_sheet as ss
@@ -23,6 +24,8 @@ PROMPT = (
     "요약하거나 추정하지 마세요. 직무가 하나뿐이면 roles에 하나만 넣으세요.\n\n원문:\n"
 )
 LIST_FIELDS = ("tasks", "required", "preferred")
+IT_OPS = re.compile(r"ERP|그룹웨어|업무시스템|파일서버|\bAD\b")
+MFG = re.compile(r"제조|반도체|로봇|스마트\s*팩토리|스마트팩토리|공장|장비")
 TEXT_FIELDS = ("location", "career", "education")
 
 
@@ -51,6 +54,10 @@ def validate_roles(roles, text: str) -> list[dict]:
                 clean[f] = items
         if not clean.get("required"):
             continue                       # 필수 항목이 없으면 직무 공고로 쓸 수 없음
+        # 사용자 규칙: ERP·그룹웨어 등 사내 IT 운영 직무는 제조·로봇·스마트공장 회사일 때만 포함
+        if IT_OPS.search(title + " " + " ".join(clean.get("tasks", []))) and MFG.search(text):
+            clean["manual_target"] = True
+            clean["manual_reason"] = "제조업 회사의 사내 IT(ERP·그룹웨어 등) 운영 직무 — 사용자 규칙에 따라 포함"
         seen.add(title)
         out.append(clean)
     return out
@@ -78,15 +85,56 @@ def build_payload(parent_key: str, text: str, reader) -> dict:
     return {"parent_source_key": parent_key, "roles": roles}
 
 
+CHECKED = "직무 분할 검사"
+MIN_BODY = 100
+
+
+def run_new(db, since, max_n: int, apply: bool, reader, today=None) -> dict:
+    """since 이후 처음 수집된 공고 중 상세 본문이 있는 것을 검사해, 직무가 2개 이상이면 나눈다.
+    한 번 검사한 공고는 '직무 분할 검사' 표시를 남겨 다음에 다시 AI를 부르지 않는다(미리보기는 표시하지 않음)."""
+    from datetime import date as _d
+    from sqlalchemy import select
+    from app.models import Job
+    today = today or _d.today()
+    out = {"mode": "저장함" if apply else "미리보기", "검사": 0, "나눔": 0, "직무 수": 0, "단일·건너뜀": 0, "결과": []}
+    jobs = [j for j in db.execute(select(Job).order_by(Job.id.desc())).scalars()
+            if str((j.raw or {}).get("최초 수집") or "") >= since.isoformat()
+            and not (j.raw or {}).get("합본 공고 표시") and not (j.raw or {}).get(CHECKED)
+            and len((j.raw or {}).get("원문 본문") or "") >= MIN_BODY]
+    for j in jobs[:max_n]:
+        out["검사"] += 1
+        payload = build_payload(j.source_key, (j.raw or {}).get("원문 본문"), reader)
+        n = len(payload["roles"])
+        if n < 2:
+            out["단일·건너뜀"] += 1
+            if apply:
+                raw = dict(j.raw or {}); raw[CHECKED] = today.isoformat(); j.raw = raw; db.commit()
+            continue
+        res = mr.import_roles(db, payload, apply)
+        out["나눔"] += 1
+        out["직무 수"] += len(payload["roles"])
+        out["결과"].append({"원본": j.title[:40], "직무": [r["title"] for r in payload["roles"]], "저장 대상": [s["title"] for s in res.get("selected", [])], "제외": res.get("excluded", [])})
+    return out
+
+
 def main(argv=None) -> int:
     from app.db import SessionLocal
     from app.models import Job
     from sqlalchemy import select
     ap = argparse.ArgumentParser(description="복수 직무 공고를 직무별로 나눠 저장(기본: 미리보기)")
-    ap.add_argument("--parent", required=True, help="원본 공고의 원문 URL")
+    ap.add_argument("--parent", default="", help="원본 공고의 원문 URL")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--model", default=None)
+    ap.add_argument("--new-since", help="이 날짜(YYYY-MM-DD) 이후 수집 공고를 전부 검사 (--parent 대신 사용)")
+    ap.add_argument("--max", type=int, default=30, help="한 번에 검사할 최대 공고 수(AI 호출 상한)")
     a = ap.parse_args(argv)
+    if a.new_since:
+        from datetime import date as _date
+        with SessionLocal() as db:
+            print(json.dumps(run_new(db, _date.fromisoformat(a.new_since), a.max, a.apply, ai_reader(a.model)), ensure_ascii=False, indent=2))
+        return 0
+    if not a.parent:
+        raise SystemExit("--parent 또는 --new-since 중 하나가 필요합니다.")
     with SessionLocal() as db:
         parent = next((j for j in db.execute(select(Job)).scalars() if ss.canon(j.source_key) == ss.canon(a.parent)), None)
         if parent is None:
