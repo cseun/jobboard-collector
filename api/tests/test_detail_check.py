@@ -75,3 +75,14 @@ def test_grounded_keeps_only_sentences_found_in_body():
     assert g["required"] == ["C++ 개발 경험"]
     assert g["preferred"] == []
     assert g["career"] == ""
+
+
+def test_req_tech_grounded_in_text_and_listed():
+    from scripts.detail_check import ground_req
+    terms = ["C/C++", "C#·.NET", "Python", "ROS·ROS2", "LLM·RAG·Agent"]
+    body = "필수: C++ 개발 경험 또는 C# 경험\n우대: Python, 파이썬 자동화 경험"
+    data = {"요구": {"필수": ["C/C++|C#·.NET", "ROS·ROS2"], "우대": ["Python", "LLM·RAG·Agent"]}}
+    g = ground_req(data, body, terms)
+    assert g["필수"]["기술"] == ["C/C++|C#·.NET"]       # ROS는 원문에 없어서 제외
+    assert g["우대"]["기술"] == ["Python"]               # LLM은 원문에 없어서 제외
+    assert ground_req({"요구": {"필수": ["없는 기술"]}}, body, terms) is None

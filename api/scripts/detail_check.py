@@ -32,8 +32,10 @@ PROMPT = (
     "- 채용 구분·경력 표기가 전혀 없으면 모름. 추측하지 마세요.\n"
     "직무 중 대상이 하나라도 있으면 공고의 대상은 예, 대상 직무 중 신입·팀원이 하나라도 있으면 공고의 신입또는팀원은 예입니다.\n"
     "고용형태는 본문에 적힌 대로 정규직·계약직·인턴·파견·프리랜서 중 하나, 없으면 모름.\n"
+    "요구: 필수·우대 문장에 실제로 나온 기술만 아래 목록에서 고르세요. 필수가 '또는'으로 묶이면 'A|B'로 쓰세요. 목록에 없으면 쓰지 마세요.\n"
+    "요구 기술 목록: {TECH_LIST}\n"
     "담당 업무·필수·우대·전형 절차·복지·급여는 본문에 적힌 문장을 그대로 복사하고, 본문에 없으면 빈 값으로 두세요. 추측하지 마세요.\n"
-    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
+    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"요구\": {\"필수\": [], \"우대\": []}, \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
     "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"전형 절차\": \"\", \"복지\": [], \"급여(공고)\": \"\", \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
     "보이지 않는 항목은 빈 값으로 두고, 추측하거나 요약하지 마세요.\n\n"
 )
@@ -122,6 +124,45 @@ def candidates(jobs, limit: int, only_nos: set[int] | None = None):
     return out[:limit]
 
 
+def req_tech_terms() -> list[str]:
+    """보드의 기술 목록(reqTech). 요구 칸의 기술 이름은 이 목록에서만 쓴다."""
+    import json
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "seed" / "shared.json"
+    try:
+        return [str(t) for t in json.loads(path.read_text(encoding="utf-8")).get("reqTech", []) if str(t).strip()]
+    except Exception:
+        return []
+
+
+def _pieces(label: str) -> list[str]:
+    return [x.lower() for x in re.split(r"[·/()\s,.]+", label) if len(x) >= 2]
+
+
+def ground_req(data, body: str, terms: list[str]) -> dict | None:
+    """AI가 고른 요구 기술 중 목록에 있고 필수·우대 원문에 실제로 나온 것만 남긴다. 없으면 None."""
+    if not isinstance(data, dict) or not isinstance(data.get("요구"), dict) or not terms:
+        return None
+    b = (body or "").lower()
+
+    def seen(name: str) -> bool:
+        return name in terms and any(piece in b for piece in _pieces(name))
+    out = {"필수": {"기술": [], "조건": []}, "우대": {"기술": [], "조건": []}}
+    for item in (data["요구"].get("필수") or []):             # 'A|B' 는 '또는' 조건
+        alts = [a.strip() for a in str(item).split("|") if a.strip()]
+        if alts and all(a in terms for a in alts) and any(seen(a) for a in alts):
+            joined = "|".join(alts)
+            if joined not in out["필수"]["기술"]:
+                out["필수"]["기술"].append(joined)
+    for item in (data["요구"].get("우대") or []):
+        name = str(item).strip()
+        if seen(name) and name not in out["우대"]["기술"]:
+            out["우대"]["기술"].append(name)
+    if not out["필수"]["기술"] and not out["우대"]["기술"]:
+        return None
+    return out
+
+
 def ai_reader(model: str | None = None):
     from app.routers import ai as ai_mod
     from app.db import SessionLocal
@@ -131,7 +172,7 @@ def ai_reader(model: str | None = None):
     def read(company: str, title: str, body: str):
         with SessionLocal() as db:
             key = _ai_key(db, None)
-        text = f"{PROMPT}회사: {company}\n제목: {title}\n본문:\n{body[:6000]}"
+        text = f"{PROMPT.replace('{TECH_LIST}', ' / '.join(req_tech_terms()))}회사: {company}\n제목: {title}\n본문:\n{body[:6000]}"
         res = ai_mod._call("anthropic", key, model, [{"role": "user", "text": text}], [], MAX_TOKENS)
         if res.get("truncated"):
             return {"__truncated": True}
@@ -183,6 +224,10 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
                 raw["관련도 이유"] = f"상세 확인: 대상 {data.get('대상')} · 신입·팀원 {data.get('신입또는팀원')}"
             raw.pop("직급 확인", None)
             set_emp(raw, normalize_emp(data.get("고용형태")), today)
+            req = ground_req(data, (j.raw or {}).get("원문 본문") or "", req_tech_terms())
+            if req and not raw.get("요구"):
+                raw["요구"] = {**req, "근거": f"AI 상세 확인 {today.isoformat()} · 원문 일치 기술만"}
+                out["요구 기술 저장"] = out.get("요구 기술 저장", 0) + 1
             new_title = pool_rename(j.title or "", roles)
             if new_title and new_title != j.title:          # 상시인재 Pool → 확인된 직무명 (원래 제목은 보관)
                 raw.setdefault("원래 공고명", j.title or "")
