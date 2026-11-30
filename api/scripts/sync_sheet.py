@@ -40,6 +40,7 @@ from app.db import SessionLocal, init_db
 from app.dates import RAW_FIRST, RAW_POSTED, fill_job_dates, parse_date, today_kst
 from app.deadline import parse_deadline
 from app.models import Job
+from app.title_clean import clean_title
 
 MAX_BYTES = 8 * 1024 * 1024
 _URL = re.compile(r"https?://[^\s|)\]\"']+")
@@ -215,7 +216,7 @@ def to_raw(d: dict, ref: date | None = None) -> dict | None:
     site = _clean((d.get("site") or "").split("/")[0]) or "원문"
     raw = {
         "구분": d.get("gubun", "[신규·시트]"), "기업명": d["company"], "근무 위치": d.get("loc") or "미확인", "규모·사원수": "", "회사 설명·제품": "",
-        "공고명·담당 업무": d["title"], "원문 URL": f"[{site}]({d['url']})" if d.get("url") else "", "접수 상태": _status(d),
+        "공고명·담당 업무": clean_title(d["title"]), "원문 URL": f"[{site}]({d['url']})" if d.get("url") else "", "접수 상태": _status(d),
         "마감(KST)": _due(d), "신입·경력": d.get("career") or "", "학력 요건": d.get("edu") or "", "필수": "", "우대": "",
         "최종 확인": _md(d.get("checked", "")), "출처": d.get("origin", "시트"),
     }

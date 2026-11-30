@@ -35,6 +35,7 @@ from app.dates import parse_date, today_kst
 from app.db import SessionLocal, init_db
 from app.models import CollectRun, Document, Job, SharedData, User, utcnow
 from app.routers import ai as ai_mod
+from app.title_clean import clean_title
 from scripts import sync_sheet as ss
 from scripts import title_judge as tj
 from scripts.collect_sources import (SOURCES, company_headcount, jobkorea_parse_detail, jobkorea_parse_frame, jobkorea_status, saramin_company_parse,
@@ -89,7 +90,7 @@ def due_fields(due_raw: str, ref: date) -> dict:
 def to_sheet_row(p: dict, ref: date) -> dict:
     """수집한 공고 → sync_sheet 가 받는 줄 모양(같은 저장·중복 규칙을 그대로 씁니다)."""
     src = SOURCES[p.get("src", "saramin")]
-    d = {"site": src.site, "url": src.view(p["id"]), "company": p["company"], "title": p["title"], "loc": p["loc"],
+    d = {"site": src.site, "url": src.view(p["id"]), "company": p["company"], "title": clean_title(p["title"]), "loc": p["loc"],
          "career": p["career"], "edu": p["edu"], "checked": ref.isoformat(), "gubun": "[신규·수집]", "origin": f"{src.site} 수집"}
     if p.get("_watch"):
         d["_watch"] = p["_watch"]
