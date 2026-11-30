@@ -23,7 +23,7 @@ PROMPT_B = (
 )
 
 
-B_MAX_TOKENS = 16000   # 직무가 여럿인 긴 이미지 공고가 8192에서도 잘려서 올림 (모델 출력 한도 128K)
+B_MAX_TOKENS = 128000   # 모델 최대 출력 한도(128K). 직무가 많은 긴 이미지 공고가 8192·16000에서도 잘림
 
 
 def image_urls(raw: dict) -> list[str]:
