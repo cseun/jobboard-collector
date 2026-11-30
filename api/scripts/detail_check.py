@@ -109,6 +109,26 @@ def supported(v, body: str) -> bool:
     return sum(1 for t in toks if t in b) / len(toks) >= 0.6
 
 
+WELFARE = [
+    ("식사 지원", r"식사|식대|구내식당|점심|간식"),
+    ("교통·통근 지원", r"통근|교통|셔틀|차량"),
+    ("주거 지원", r"기숙사|사택|주거|숙소"),
+    ("건강검진·의료", r"건강검진|의료|검진"),
+    ("교육·자기계발", r"교육|자기계발|도서|학자금|자격증"),
+    ("경조사 지원", r"경조|생일|축의|조의"),
+    ("휴가·휴직", r"휴가|휴직|연차|반차"),
+    ("출산·육아 지원", r"출산|육아|보육|어린이집"),
+    ("성과급·인센티브", r"성과급|인센티브|상여|보너스|스톡옵션"),
+    ("재택·유연근무", r"재택|유연|탄력|시차"),
+]
+
+
+def welfare_cats(items: list[str]) -> list[str]:
+    """세부 복지 문장을 대표 복지 항목으로 묶는다(최대 6개)."""
+    text = " ".join(items)
+    return [name for name, rx in WELFARE if re.search(rx, text)][:6]
+
+
 def grounded(role: dict, body: str) -> dict:
     """AI가 낸 항목 중 원문 근거가 있는 것만 남긴다(없으면 빈 값). 목록 기호는 뗀다."""
     out = dict(role)
@@ -119,6 +139,7 @@ def grounded(role: dict, body: str) -> dict:
     for k, cap in caps.items():
         items = [clean_item(x) for x in (out.get(k) or [])]
         out[k] = [x for x in items if x and supported(x, body)][:cap]
+    out["benefits"] = welfare_cats(out.get("benefits") or [])            # 복지는 대표 항목으로
     return out
 
 

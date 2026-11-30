@@ -99,3 +99,9 @@ def test_grounded_accepts_concise_paraphrase_and_strips_bullets():
     role3 = {**role, "process": "", "required": ["- C++ 개발 관심"]}
     body3 = "필수: C++ 개발에 관심이 있는 분"
     assert grounded(role3, body3)["required"] == ["C++ 개발 관심"]
+
+
+def test_welfare_mapped_to_representative_items():
+    from scripts.detail_check import welfare_cats
+    assert welfare_cats(["식사 및 간식 제공", "주 2회 통근 셔틀", "건강검진 지원", "출산휴가 및 육아휴직"]) == \
+        ["식사 지원", "교통·통근 지원", "건강검진·의료", "휴가·휴직", "출산·육아 지원"]
