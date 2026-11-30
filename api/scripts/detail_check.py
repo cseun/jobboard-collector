@@ -107,11 +107,13 @@ def grounded(role: dict, body: str) -> dict:
     return out
 
 
-def candidates(jobs, limit: int):
+def candidates(jobs, limit: int, only_nos: set[int] | None = None):
     from app.gaps import is_active
     out = []
     for j in jobs:
         raw = j.raw or {}
+        if only_nos is not None and j.job_no not in only_nos:
+            continue
         if not is_active(j) or raw.get(MARK) or raw.get("합본 공고 표시"):
             continue
         if len(raw.get("원문 본문") or "") < MIN_BODY:
@@ -147,7 +149,7 @@ def pool_rename(title: str, roles: list[dict]) -> str | None:
     return None
 
 
-def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
+def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos: set[int] | None = None) -> dict:
     from sqlalchemy import select
     from app.alerts import add_alert
     from app.models import Job
@@ -157,7 +159,7 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
     out = {"mode": "저장함" if apply else "미리보기", "대상": 0, "○": 0, "×": 0, "△ 유지": 0, "잘림": 0, "직무 나눔": 0, "Pool 원본 삭제": 0, "결과": []}
     from scripts.cleanup_excluded import user_text, is_referenced
     user_data = user_text(db) if apply else ""
-    for j in candidates(jobs, limit):
+    for j in candidates(jobs, limit, only_nos):
         out["대상"] += 1
         data = reader(j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "")
         if isinstance(data, dict) and data.get("__truncated"):
@@ -215,9 +217,11 @@ def main(argv=None) -> int:
     ap.add_argument("--max", type=int, default=50)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--model", default=None)
+    ap.add_argument("--job-no", help="이 공고 번호(쉼표 구분)만 확인. 예: 40,87")
     a = ap.parse_args(argv)
+    only = {int(x) for x in a.job_no.split(",") if x.strip()} if a.job_no else None
     with SessionLocal() as db:
-        print(json.dumps(run(db, a.max, a.apply, ai_reader(a.model)), ensure_ascii=False, indent=2))
+        print(json.dumps(run(db, a.max, a.apply, ai_reader(a.model), only_nos=only), ensure_ascii=False, indent=2))
     return 0
 
 
