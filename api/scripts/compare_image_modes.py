@@ -23,6 +23,9 @@ PROMPT_B = (
 )
 
 
+B_MAX_TOKENS = 8192   # 직무가 여러 개인 긴 공고가 4096 토큰에서 잘려서 올림
+
+
 def image_urls(raw: dict) -> list[str]:
     return list((raw or {}).get("이미지 주소") or [])
 
@@ -38,8 +41,9 @@ def run_b(urls: list[str], key: str, model: str) -> dict:
         parts, _ = slice_image(data, media, SLICE_H, SLICE_OVERLAP)
         images += [{"media_type": m, "data": base64.b64encode(d).decode()} for d, m in parts]
     msgs = [{"role": "user", "text": PROMPT_B}]
-    res = ai_mod._call("anthropic", key, model, msgs, images, 4096)
-    return {"data": ai_mod._parse_json(res["text"]), "tokens_in": res["in"] or 0, "tokens_out": res["out"] or 0,
+    res = ai_mod._call("anthropic", key, model, msgs, images, B_MAX_TOKENS)
+    data = ai_mod._parse_json(res["text"]) if not res.get("truncated") else None
+    return {"data": data, "tokens_in": res["in"] or 0, "tokens_out": res["out"] or 0, "truncated": bool(res.get("truncated")),
             "images": len(images), "cost_usd": estimate_cost("anthropic", model, res["in"], res["out"]) or 0.0}
 
 
@@ -78,6 +82,7 @@ def main(argv=None) -> int:
                     "결과 글자 수": len(json.dumps(a["data"], ensure_ascii=False))},
         "B(항목+직무)": {"입력 토큰": b["tokens_in"], "출력 토큰": b["tokens_out"], "비용 $": round(b["cost_usd"], 5),
                        "결과 글자 수": len(json.dumps(b["data"], ensure_ascii=False))},
+        "B 잘림 여부": b.get("truncated"),
         "B 직무 수": len((b["data"] or {}).get("직무", [])) if isinstance(b["data"], dict) else None,
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
