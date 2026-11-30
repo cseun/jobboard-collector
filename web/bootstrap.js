@@ -45,3 +45,21 @@
     document.body.append(bar);
   }
 })();
+
+// 확인 필요 알림(공용 데이터 'alerts')을 상단에 표시. 실패해도 보드는 그대로 동작한다.
+(async () => {
+  try {
+    const r = await fetch("/api/shared/alerts", { credentials: "same-origin" });
+    if (!r.ok) return;
+    const items = await r.json();
+    const box = document.getElementById("alertBar");
+    if (!box || !Array.isArray(items) || !items.length) return;
+    box.hidden = false;
+    box.textContent = "";
+    items.slice(-5).reverse().forEach((x) => {
+      const line = document.createElement("div");
+      line.textContent = "⚠ 확인 필요 [" + (x.종류 || "") + "] " + (x.title || "") + " — " + (x.detail || "") + " (" + (x.날짜 || "") + ")";
+      box.appendChild(line);
+    });
+  } catch (e) { /* 알림이 없거나 불러오지 못해도 무시 */ }
+})();

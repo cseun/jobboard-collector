@@ -126,6 +126,11 @@ def run_new(db, since, max_n: int, apply: bool, reader, today=None) -> dict:
     return out
 
 
+def _ai_key_for(db) -> str:
+    from scripts.collect import _ai_key
+    return _ai_key(db, None)
+
+
 def main(argv=None) -> int:
     from app.db import SessionLocal
     from app.models import Job
@@ -136,8 +141,18 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--new-since", help="이 날짜(YYYY-MM-DD) 이후 수집 공고만 검사 (--parent 대신 사용)")
     ap.add_argument("--all", action="store_true", help="검사하지 않은 상세 공고 전부 검사 (--parent 대신 사용, 매일 실행용)")
+    ap.add_argument("--images", action="store_true", help="이미지 공고를 방식 B로 읽어 직무별로 나눔 (검증 없이 저장, 매일 실행용)")
     ap.add_argument("--max", type=int, default=30, help="한 번에 검사할 최대 공고 수(AI 호출 상한)")
     a = ap.parse_args(argv)
+    if a.images:
+        from scripts.image_roles import run_images, read
+        from app.db import SessionLocal as _S
+        from app.routers import ai as _ai
+        with _S() as db:
+            key = _ai_key_for(db)
+            reader = lambda urls, common: read(urls, key, a.model, common)
+            print(json.dumps(run_images(db, a.max, a.apply, reader), ensure_ascii=False, indent=2))
+        return 0
     if a.new_since or a.all:
         from datetime import date as _date
         since = _date.fromisoformat(a.new_since) if a.new_since else None

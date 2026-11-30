@@ -49,6 +49,11 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     echo "--- △ 공고 상세 재판정(하루 최대 ${RECHECK_MAX:-50}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.recheck_uncertain --max "${RECHECK_MAX:-50}" --apply
   fi
+  if [ "${IMAGE_ROLES_MAX:-20}" != "0" ]; then
+    # 이미지 공고를 방식 B로 읽어 직무별로 나눔(검증 없음, 출력 잘리면 대시보드에 '확인 필요' 알림)
+    echo "--- 이미지 공고 직무 분할(하루 최대 ${IMAGE_ROLES_MAX:-20}건) ---"
+    timeout 3600 docker compose exec -T api python -m scripts.role_split --images --max "${IMAGE_ROLES_MAX:-20}" --apply
+  fi
   if [ "${FILL_NEW_MAX:-100}" != "0" ]; then
     # 방금 수집한 공고(최초 수집 = 오늘)의 빈칸을 먼저 채움. 수집 건수에 맞춰 상한을 넉넉히 둠
     TODAY="$(TZ=Asia/Seoul date +%F)"
