@@ -146,3 +146,36 @@ def test_career_cap_is_exactly_five_and_exclude_words_file():
         assert sk(t), t
     for t in ["로봇 머신러닝 엔지니어 (Physical AI)", "온디바이스 AI/임베디드 ML 엔지니어", "임베디드 SW 개발자 (팀원)", "MES 생산관리 시스템 개발"]:
         assert sk(t) == "", t                                                                                              # 좋은 공고는 단어로 막지 않음(ML은 AI 판정이 맥락으로)
+
+
+def test_valid_title_accepts_standard_form_from_same_words():
+    from scripts.title_judge import valid_title
+    assert valid_title("로봇 SW 개발자 (신입/경력)", "[사람인] 로봇 소프트웨어 개발자 채용합니다")
+    assert valid_title("로봇 개발자 (신입)", "신입 로봇 개발자 모집")
+
+
+def test_valid_title_rejects_new_words_and_bad_format():
+    from scripts.title_judge import valid_title
+    assert not valid_title("로봇 자율주행 개발자 (신입/경력)", "로봇 개발자 모집")   # 원문에 없는 단어
+    assert not valid_title("로봇 개발자 채용", "로봇 개발자 채용")                  # 채용 문구 남음
+    assert not valid_title("로봇 개발자 (주니어)", "로봇 개발자")                   # 허용되지 않은 표기
+    assert not valid_title("", "로봇 개발자")
+
+
+def test_fix_title_falls_back_to_rules():
+    from scripts.title_judge import fix_title
+    assert fix_title("로봇 자율주행 개발자 (신입)", "[사람인] 로봇 개발자 채용") == ("로봇 개발자", "rule")
+
+
+def test_judge_returns_ai_title_when_valid():
+    import json
+    from scripts import title_judge as tj
+
+    def ask(prompt):
+        rows = [{"i": 0, "v": "○", "w": "로봇", "t": "로봇 SW 개발자 (신입/경력)"}, {"i": 1, "v": "×", "w": "영업", "t": "엉뚱한 단어 (신입)"}]
+        return {"text": json.dumps({"r": rows}), "in": 1, "out": 1, "truncated": False}
+
+    items = [{"company": "A", "title": "[사람인] 로봇 소프트웨어 개발자 채용합니다"}, {"company": "B", "title": "영업 대리 모집"}]
+    res = tj.judge(items, "k", ask=ask)
+    assert res["result"][0]["t"] == "로봇 SW 개발자 (신입/경력)" and res["result"][0]["t_src"] == "ai"
+    assert res["result"][1]["t"] == "영업 대리" and res["result"][1]["t_src"] == "rule"

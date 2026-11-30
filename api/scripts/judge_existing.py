@@ -60,6 +60,10 @@ def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str |
                 fs.append(line)
             if apply and r["w"] != "판정 안 함":            # 판정 실패(안 함)는 기록하지 않아 다음에 다시 시도
                 raw = tj.tag_relevance(dict(j.raw or {}), r["v"])
+                if r.get("t") and r["t"] != (j.title or ""):     # 판정과 함께 정리된 공고명(원래 제목은 보관)
+                    raw.setdefault("원래 공고명", j.title or "")
+                    raw["공고명·담당 업무"] = r["t"]
+                    j.title = r["t"]
                 if r["v"] != "○":
                     raw["관련도 이유"] = r["w"]
                 else:

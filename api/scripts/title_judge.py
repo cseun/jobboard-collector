@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import re
+
 JUDGE_MODEL = "claude-haiku-5-5"
 BATCH = 30            # 30건씩: 답이 짧아 잘릴 일이 적고, 한 묶음이 실패해도 피해가 작음
 MAX_TOKENS = 8000
@@ -46,10 +48,18 @@ SW 테스트·검증(QA), AI·LLM·에이전트·RAG·생성형 AI·AX 엔지니
 - 웹·앱이어도 MES·스마트팩토리·로봇 관제(ACS/FMS)·장비 제어 UI·AI 서비스를 만드는 SW면 △ 이상(일반 서비스 웹/앱만 ×).
 - 직책 단어(리드·책임 등)는 관리·리더 직책일 때만 ×. 팀원 모집인데 "팀 리드와 협업"처럼 쓰인 경우는 ×가 아니다.
 
+[제목 정리 — t]
+- t = 같은 공고의 정리된 제목. 형식은 '<직무명> (<표기>)'이고 표기가 없으면 괄호를 붙이지 않는다.
+- 표기는 다음 중 하나만: 신입/경력, 신입, 경력, 경력 N년 이상, 인턴
+- 직무명에는 회사명·채용 문구(채용·모집·구인)·기간·급여·지역·장식 기호를 넣지 않는다.
+- 약어는 대문자로 쓴다: SW, HW, AI, ML, LLM. 소프트웨어→SW, 하드웨어→HW, 인공지능→AI.
+- 제목에 없는 직무명·단어를 만들지 않는다. 복수 직무면 제목의 첫 직무만 쓴다.
+- 30자 안팎으로 짧게.
+
 [규칙]
 - 확신이 없으면 ×가 아니라 △로 한다.
 - 이유(w)는 15자 안팎으로 짧게.
-- 반드시 JSON만 답한다: {"r":[{"i":번호,"v":"○|△|×|필","w":"이유"}, ...]}  (입력의 모든 번호에 대해)
+- 반드시 JSON만 답한다: {"r":[{"i":번호,"v":"○|△|×|필","w":"이유","t":"정리된 제목"}, ...]}  (입력의 모든 번호에 대해)
 """
 
 _MAP = {"○": "○", "o": "○", "O": "○", "◯": "○", "△": "△", "▲": "△", "?": "△", "×": "×", "x": "×", "X": "×", "✕": "×", "필": "필", "F": "필", "f": "필"}
@@ -89,6 +99,40 @@ def tag_relevance(raw: dict, v: str) -> dict:
     return raw
 
 
+TITLE_TAG_OK = re.compile(r" \((신입/경력|신입|경력|인턴|경력 \d+년 (?:이상|이하))\)$")
+TITLE_NEW_TERMS = {"sw", "hw", "ai", "ml", "llm", "rag", "ax", "qa", "plc", "mes", "ros", "amr", "fae", "cs", "r&d"}
+TITLE_BAD = re.compile(r"채용|모집|구인|합니다|입니다|습니다|해요")
+
+
+def valid_title(t: str, orig: str) -> bool:
+    """AI가 쓴 정리 제목이 규격에 맞고 원래 제목에 없던 단어를 만들지 않았을 때만 True."""
+    from app.title_clean import clean_title
+    t = str(t or "").strip()
+    if not t or len(t) > 40 or TITLE_BAD.search(t):
+        return False
+    core = t
+    m = TITLE_TAG_OK.search(t)
+    if m:
+        core = t[:m.start()]
+    if re.search(r"[()\[\]]", core):
+        return False
+    base = clean_title(orig or "").lower()
+    for tok in re.findall(r"[0-9A-Za-z가-힣&+#.]+", core):
+        low = tok.lower()
+        if low in TITLE_NEW_TERMS or low in base:
+            continue
+        return False
+    return True
+
+
+def fix_title(t: str, orig: str) -> tuple[str, str]:
+    """(제목, 출처). AI 제목이 검증을 통과하면 'ai', 아니면 규칙 결과 'rule'."""
+    from app.title_clean import clean_title
+    if valid_title(t, orig):
+        return str(t).strip(), "ai"
+    return clean_title(orig or ""), "rule"
+
+
 def _verdict(v) -> str:
     return _MAP.get(str(v or "").strip()[:1], "△")
 
@@ -99,7 +143,8 @@ def judge(items: list[dict], key: str, model: str = JUDGE_MODEL, ask=None, batch
     from scripts.test_image_read import estimate_cost
 
     ask = ask or _make_ask(key, model)
-    result: list[dict] = [{"v": "△", "w": "판정 안 함"} for _ in items]
+    from app.title_clean import clean_title
+    result: list[dict] = [{"v": "△", "w": "판정 안 함", "t": clean_title(it.get("title") or ""), "t_src": "rule"} for it in items]
     tin = tout = failed = 0
     why = ""
     for s in range(0, len(items), batch):
@@ -118,7 +163,8 @@ def judge(items: list[dict], key: str, model: str = JUDGE_MODEL, ask=None, batch
                 continue
             for r in rows:
                 if isinstance(r, dict) and isinstance(r.get("i"), int) and 0 <= r["i"] < len(chunk):
-                    result[s + r["i"]] = {"v": _verdict(r.get("v")), "w": str(r.get("w") or "")[:40]}
+                    title, src = fix_title(r.get("t"), chunk[r["i"]].get("title") or "")
+                    result[s + r["i"]] = {"v": _verdict(r.get("v")), "w": str(r.get("w") or "")[:40], "t": title, "t_src": src}
         except Exception as e:   # 한 묶음이 실패해도 나머지는 계속. 실패한 묶음은 △(남김).
             failed += 1
             why = why or f"오류: {type(e).__name__}: {str(e)[:120]}"

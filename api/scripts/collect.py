@@ -457,6 +457,7 @@ def apply_judge(new: list[dict], skipped: dict, key: str, model: str = tj.JUDGE_
                 ex["×"].append(f"{p['company']} — {p['title']}  ({r['w']})")
             continue
         rel[k] = r["v"]
+        p["_title"] = r.get("t") or ""
         keep.append(p)
         if r["v"] == "△" and len(ex["△"]) < 10:
             ex["△"].append(f"{p['company']} — {p['title']}  ({r['w']})")
@@ -658,6 +659,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
     rows = [to_sheet_row(p, ref) for p in new]
     for p, d in zip(new, rows):
         d["_rel"] = jrel.get(pkey(p), "")
+        d["_title"] = p.get("_title") or ""
     detail_done = ai_done = image_n = text_ai_attempts = 0
     ai_use = {"model": None, "settings": None, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
     notes: list[str] = list(jnotes)
@@ -875,6 +877,9 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             info, ai, w = d.get("_detail"), d.get("_ai"), d.get("_wanted")
             if d.get("_rel"):
                 tj.tag_relevance(raw, d["_rel"])
+            if d.get("_title") and d["_title"] != raw.get("공고명·담당 업무"):   # 판정과 함께 정리된 공고명(원래 제목은 보관)
+                raw.setdefault("원래 공고명", raw.get("공고명·담당 업무") or "")
+                raw["공고명·담당 업무"] = d["_title"]
             if d.get("_watch"):
                 raw["관심기업"] = d["_watch"]
             if d.get("_senior_note"):
