@@ -188,8 +188,8 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     global FOCUS
     FOCUS = True if args.focus else None
-    if args.max < 1 or args.max > 200:
-        p.error("--max는 1~200")
+    if args.max < 1 or args.max > 5000:
+        p.error("--max는 1~5000")
     sources = ("saramin", "jobkorea") if args.source == "all" else (args.source,)
     result = run(apply=args.apply, max_n=args.max, sources=sources,
                  retry_failed=args.retry_failed, missing_body_only=args.missing_body_only,
