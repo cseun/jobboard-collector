@@ -250,7 +250,11 @@ def career_min(text: str) -> int | None:
     if re.search(r"신입|무관", t):
         return 0
     m = re.search(r"(\d+)\s*(?:~\s*\d+\s*)?년", t)
-    return int(m.group(1)) if m else None
+    if m:
+        return int(m.group(1))
+    if re.search(r"경력", t):
+        return 1                       # 「경력」만 적힌 공고(연차 미기재)는 경력 처리: 최소 1년으로 보고 팀원급으로 취급
+    return None
 
 
 def load_exclude(path: Path | None = None) -> list[str]:

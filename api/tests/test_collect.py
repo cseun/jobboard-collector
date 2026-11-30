@@ -301,7 +301,7 @@ def test_backlog_stops_retrying_after_failures(client):
 
 def test_career_min():
     assert co.career_min("경력3년↑") == 3 and co.career_min("경력 10~17년") == 10 and co.career_min("경력 3~8년") == 3
-    assert co.career_min("신입·경력") == 0 and co.career_min("경력무관") == 0 and co.career_min("신입") == 0 and co.career_min("경력") is None
+    assert co.career_min("신입·경력") == 0 and co.career_min("경력무관") == 0 and co.career_min("신입") == 0 and co.career_min("경력") == 1
 
 
 def test_skip_reason_rules():
