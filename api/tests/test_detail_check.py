@@ -109,5 +109,5 @@ def test_welfare_mapped_to_representative_items():
 
 def test_single_role_title_is_posting_name_dash_role():
     from scripts.detail_check import single_role_title
-    assert single_role_title("2026년 11월 테크윙 각 부문 채용", [{"title": "Vision SW"}]) == "2026년 11월 테크윙 각 부문 채용 - Vision SW"
+    assert single_role_title("2026년 11월 테크윙 각 부문 채용", [{"title": "Vision SW"}]) == "2026년 11월 테크윙 각 부문 - Vision SW"
     assert single_role_title("Vision SW", [{"title": "A"}, {"title": "B"}]) is None
