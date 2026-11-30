@@ -63,9 +63,12 @@ def validate(payload: dict) -> tuple[str, list[dict], list[str]]:
         if title in seen:
             raise ValueError(f"같은 직무명이 중복되었습니다: {title}")
         seen.add(title)
-        if not relevant(title):
+        # 키워드에 안 걸려도, 사람이 확인해 manual_target을 true로 표시한 직무는 포함한다(이유 필수).
+        if not relevant(title) and not role.get("manual_target"):
             excluded.append(title)
             continue
+        if role.get("manual_target") and not str(role.get("manual_reason") or "").strip():
+            raise ValueError(f"manual_target 직무에는 manual_reason(포함 이유)이 필요합니다: {title}")
         selected.append({**role, "title": title})
     return parent, selected, excluded
 
