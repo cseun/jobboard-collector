@@ -66,8 +66,8 @@ def test_fill_single_fills_only_blanks():
     role = {"title": "로봇 SW", "location": "서울", "career": "경력 3년", "education": "",
             "tasks": ["로봇 제어 개발"], "required": ["ROS 경험"], "preferred": ["C++"], "process": "", "benefits": []}
     res = fill_single(job, role, date(2026, 11, 30))
-    assert job.raw["필수"].startswith("- ROS")
+    assert job.raw["필수"] == "ROS 경험"
     assert job.raw["우대"] == "기존 우대"            # 이미 있는 값은 그대로
     assert job.raw["근무 위치"] == "경기 시흥"
-    assert job.raw["담당 업무"].startswith("- 로봇 제어")
+    assert job.raw["담당 업무"] == "로봇 제어 개발"
     assert "필수" in res["applied"] and "담당 업무" in res["applied"]

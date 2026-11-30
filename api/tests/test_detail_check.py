@@ -86,3 +86,16 @@ def test_req_tech_grounded_in_text_and_listed():
     assert g["필수"]["기술"] == ["C/C++|C#·.NET"]       # ROS는 원문에 없어서 제외
     assert g["우대"]["기술"] == ["Python"]               # LLM은 원문에 없어서 제외
     assert ground_req({"요구": {"필수": ["없는 기술"]}}, body, terms) is None
+
+
+def test_grounded_accepts_concise_paraphrase_and_strips_bullets():
+    from scripts.detail_check import grounded
+    body = "RECRUITMENT PROCESS - 01 - 서류전형 - 02 - 과제제출 - 03 - 면접전형 - 04 - 최종 입사"
+    role = {"title": "x", "location": "", "career": "", "education": "", "tasks": [], "required": [],
+            "preferred": [], "benefits": [], "pay": "", "process": "서류 → 과제 제출 → 면접 → 최종 입사"}
+    assert grounded(role, body)["process"] == "서류 → 과제 제출 → 면접 → 최종 입사"
+    role2 = {**role, "process": "사내 식당 운영 및 셔틀 제공"}   # 원문에 없는 내용
+    assert grounded(role2, body)["process"] == ""
+    role3 = {**role, "process": "", "required": ["- C++ 개발 관심"]}
+    body3 = "필수: C++ 개발에 관심이 있는 분"
+    assert grounded(role3, body3)["required"] == ["C++ 개발 관심"]

@@ -34,7 +34,8 @@ PROMPT = (
     "고용형태는 본문에 적힌 대로 정규직·계약직·인턴·파견·프리랜서 중 하나, 없으면 모름.\n"
     "요구: 필수·우대 문장에 실제로 나온 기술만 아래 목록에서 고르세요. 필수가 '또는'으로 묶이면 'A|B'로 쓰세요. 목록에 없으면 쓰지 마세요.\n"
     "요구 기술 목록: {TECH_LIST}\n"
-    "담당 업무·필수·우대·전형 절차·복지·급여는 본문에 적힌 문장을 그대로 복사하고, 본문에 없으면 빈 값으로 두세요. 추측하지 마세요.\n"
+    "담당 업무·필수·우대·전형 절차·복지·급여는 본문 내용을 짧은 명사형으로 줄여 쓰세요(한 항목 40자 안팎, 목록 기호 없이). 예: 'C++/MFC 개발 관심, 과제 제출 필수'. "
+    "기술·경험·자격·절차처럼 구체적인 것만 쓰고, '문제를 분석하는 분'처럼 추상적인 문장은 빼세요. 본문에 없으면 빈 값으로 두세요. 추측하지 마세요.\n"
     "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"요구\": {\"필수\": [], \"우대\": []}, \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
     "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"전형 절차\": \"\", \"복지\": [], \"급여(공고)\": \"\", \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
     "보이지 않는 항목은 빈 값으로 두고, 추측하거나 요약하지 마세요.\n\n"
@@ -93,19 +94,29 @@ def _flat(s) -> str:
     return re.sub(r"\s+", "", str(s or "")).lower()
 
 
-def grounded(role: dict, body: str) -> dict:
-    """AI가 낸 항목 중 원문에 실제로 있는 문장만 남긴다(없으면 빈 값)."""
-    b = _flat(body)
+def clean_item(v) -> str:
+    """'- ', '•', '·' 같은 목록 기호와 앞뒤 공백을 뗀다."""
+    return re.sub(r"^[\s\-•·ㆍ*]+", "", str(v or "")).strip()
 
-    def ok(v) -> bool:
-        f = _flat(v)
-        return bool(f) and f in b
+
+def supported(v, body: str) -> bool:
+    """AI가 줄여 쓴 문장이 원문의 핵심 단어를 대부분(60% 이상) 담고 있으면 원문 근거가 있다고 본다."""
+    toks = [t.lower() for t in re.findall(r"[0-9A-Za-z가-힣+#.]+", str(v or "")) if len(t) >= 2]
+    if not toks:
+        return False
+    b = (body or "").lower()
+    return sum(1 for t in toks if t in b) / len(toks) >= 0.6
+
+
+def grounded(role: dict, body: str) -> dict:
+    """AI가 낸 항목 중 원문 근거가 있는 것만 남긴다(없으면 빈 값). 목록 기호는 뗀다."""
     out = dict(role)
     for k in ("location", "career", "education", "process", "pay"):
-        if out.get(k) and not ok(out[k]):
-            out[k] = ""
+        v = clean_item(out.get(k))
+        out[k] = v if v and supported(v, body) else ""
     for k in ("tasks", "required", "preferred", "benefits"):
-        out[k] = [x for x in (out.get(k) or []) if ok(x)]
+        items = [clean_item(x) for x in (out.get(k) or [])]
+        out[k] = [x for x in items if x and supported(x, body)]
     return out
 
 

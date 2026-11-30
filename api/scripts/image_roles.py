@@ -99,13 +99,15 @@ SINGLE_FILL = {"필수": "required", "우대": "preferred", "근무 위치": "lo
 def fill_single(job, role: dict, today: date, by: str = "image") -> dict:
     """직무가 하나인 이미지 공고: 빈칸만 채운다. 담당 업무는 빈칸일 때만 직접 넣는다."""
     from app.gaps import apply_fill
-    fields = {col: role[k] for col, k in SINGLE_FILL.items() if role.get(k)}
+    def flat(v):
+        return " / ".join(str(x).strip() for x in v if str(x).strip()) if isinstance(v, list) else v
+    fields = {col: flat(role[k]) for col, k in SINGLE_FILL.items() if role.get(k)}
     res = apply_fill(job, fields, by=by, today=today)
     applied, skipped = list(res["applied"]), dict(res["skipped"])
     raw = dict(job.raw or {})
     tasks = role.get("tasks") or []
     if tasks and not str(raw.get("담당 업무") or "").strip():
-        raw["담당 업무"] = "\n".join(f"- {x}" for x in tasks if str(x).strip())
+        raw["담당 업무"] = " / ".join(str(x).strip() for x in tasks if str(x).strip())
         log = dict(raw.get("채움 기록") or {}); log["담당 업무"] = f"{by} {today.isoformat()}"; raw["채움 기록"] = log
         applied.append("담당 업무")
         job.raw = raw
