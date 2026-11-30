@@ -92,6 +92,26 @@ def read(urls: list[str], key: str, model: str, common: bool = True) -> dict:
             "images": len(images), "cost_usd": estimate_cost("anthropic", model or AI_MODEL, res["in"], res["out"]) or 0.0}
 
 
+SINGLE_FILL = {"필수": "required", "우대": "preferred", "근무 위치": "location", "신입·경력": "career",
+               "학력 요건": "education", "전형 절차": "process", "복지": "benefits"}
+
+
+def fill_single(job, role: dict, today: date) -> dict:
+    """직무가 하나인 이미지 공고: 빈칸만 채운다. 담당 업무는 빈칸일 때만 직접 넣는다."""
+    from app.gaps import apply_fill
+    fields = {col: role[k] for col, k in SINGLE_FILL.items() if role.get(k)}
+    res = apply_fill(job, fields, by="image", today=today)
+    applied, skipped = list(res["applied"]), dict(res["skipped"])
+    raw = dict(job.raw or {})
+    tasks = role.get("tasks") or []
+    if tasks and not str(raw.get("담당 업무") or "").strip():
+        raw["담당 업무"] = "\n".join(f"- {x}" for x in tasks if str(x).strip())
+        log = dict(raw.get("채움 기록") or {}); log["담당 업무"] = f"image {today.isoformat()}"; raw["채움 기록"] = log
+        applied.append("담당 업무")
+        job.raw = raw
+    return {"applied": applied, "skipped": skipped}
+
+
 def run_images(db, max_n: int, apply: bool, reader, today: date | None = None, common: bool | None = None) -> dict:
     """아직 검사하지 않은 이미지 공고를 읽어 직무 2개 이상이면 나눈다. 잘리면 '확인 필요' 알림."""
     from sqlalchemy import select
@@ -121,7 +141,16 @@ def run_images(db, max_n: int, apply: bool, reader, today: date | None = None, c
                 raw = dict(j.raw or {}); raw["이미지 직무 검사"] = today.isoformat(); j.raw = raw
             continue
         roles = normalize(res.get("data"), common)
-        if len(roles) < 2:
+        if len(roles) == 1:
+            # 직무가 하나면 나누지 않고, 그 직무 내용으로 이 공고의 빈칸만 채운다(이미 있는 값은 건드리지 않음).
+            out["단일·채움"] = out.get("단일·채움", 0) + 1
+            filled = fill_single(j, roles[0], today) if apply else None
+            out.setdefault("단일 결과", []).append({"id": j.id, "회사": j.company, "직무": roles[0]["title"],
+                                                  "채운 칸": (filled or {}).get("applied", [])})
+            if apply:
+                raw = dict(j.raw or {}); raw["이미지 직무 검사"] = today.isoformat(); j.raw = raw
+            continue
+        if len(roles) == 0:
             out["단일·없음"] += 1
             if apply:
                 raw = dict(j.raw or {}); raw["이미지 직무 검사"] = today.isoformat(); j.raw = raw
