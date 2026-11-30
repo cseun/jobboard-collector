@@ -377,6 +377,7 @@ function vDomestic() {
   const applyQ = () => { state.q = normQ($('#q').value); store.set('q', state.q); vDomestic(); };
   $('#q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); applyQ(); } };
   $('#qGo').onclick = applyQ;
+  $('#q').addEventListener('search', applyQ);   // 브라우저 X(비우기)를 누르면 빈 검색어로 다시 검색
   $('#region').onchange = e => { state.region = e.target.value; store.set('region', state.region); vDomestic(); };
   $('#area').onchange = e => { state.area = e.target.value; store.set('area', state.area); vDomestic(); };
   msBind('cat', 'cat');
