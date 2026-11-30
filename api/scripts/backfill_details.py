@@ -25,6 +25,15 @@ from scripts.text_requirements import parse_sections
 MAX_TRIES = 2
 PARSER_VERSION = 3
 FIELDS = ("담당 업무", "필수", "우대", "복지", "전형 절차")
+import re as _re
+FOCUS_RE = _re.compile(r"\bAX\b|\bAI\b|LLM|인공지능|비전|Vision|영상처리|\bROS2?\b|로봇\s*(?:SW|S/W|소프트웨어|개발)|Robot.*(?:SW|Software)", _re.I)
+FOCUS = None   # --focus 를 주면 FOCUS_RE로 대상을 좁힌다
+
+
+def focus_text(j: Job) -> str:
+    raw = j.raw or {}
+    parts = [j.title or "", " ".join(raw.get("직무 분류") or []), " ".join(raw.get("분야") or [])]
+    return " ".join(str(x) for x in parts)
 
 
 def targets(db, ref: date, limit: int, sources: tuple[str, ...] = ("saramin", "jobkorea"), retry_failed: bool = False,
@@ -43,6 +52,8 @@ def targets(db, ref: date, limit: int, sources: tuple[str, ...] = ("saramin", "j
         if raw.get("관련도") == "×" or (raw.get("상세 재조회 시도", 0) >= MAX_TRIES and not parser_retry) or (raw.get("상세 재조회일") == ref.isoformat() and not (parser_retry or error_retry)):
             continue
         if not any(gaps.is_blank(raw.get(k)) for k in FIELDS) and raw.get("원문 본문"):
+            continue
+        if FOCUS is not None and not FOCUS.search(focus_text(j)):
             continue
         out.append(j)
     # The older imported jobs often have no stored source. Read those before
@@ -97,15 +108,7 @@ def fill(j: Job, info: dict, ref: date) -> str:
             raw["원문 본문"] = text[:co.BODY_KEEP]
             raw["원문 문자수"] = len(text)
             raw["원문 본문 잘림"] = len(text) > co.BODY_KEEP
-        sections = parse_sections(text)
-        for key in FIELDS:
-            if sections.get(key) and gaps.is_blank(raw.get(key)):
-                raw[key] = sections[key]
-        if sections.get("담당 업무") and sections.get("필수"):
-            raw["상세 확인일"] = ref.isoformat()
-            raw["상세 재조회 결과"] = "업무·필수 확인"
-        else:
-            raw["상세 재조회 결과"] = "업무·필수 구분 실패"
+        raw["상세 재조회 결과"] = "본문 저장"                     # 항목 칸은 상세 확인(AI)이 채운다
     j.raw = raw
     return raw["상세 재조회 결과"]
 
@@ -180,7 +183,10 @@ def main(argv=None) -> int:
     p.add_argument("--retry-failed", action="store_true", help="기존 본문 읽기·항목 구분 실패 공고를 새 본문 경로로 다시 시험")
     p.add_argument("--missing-body-only", action="store_true", help="저장된 원문 본문이 없는 공고만 처리")
     p.add_argument("--retry-errors", action="store_true", help="같은 날 요청 오류·본문 읽기 실패만 1회 재시도")
+    p.add_argument("--focus", action="store_true", help="AX·AI·비전·로봇 SW 관련 공고만")
     args = p.parse_args(argv)
+    global FOCUS
+    FOCUS = FOCUS_RE if args.focus else None
     if args.max < 1 or args.max > 200:
         p.error("--max는 1~200")
     sources = ("saramin", "jobkorea") if args.source == "all" else (args.source,)

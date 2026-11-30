@@ -16,9 +16,9 @@ def _job(raw=None):
 def test_verified_backfill_fills_blanks_without_overwriting_user_value():
     j = _job({"필수": "- 사용자가 확인한 조건", "원문 본문": ""})
     info = {"text": "담당 업무\n로봇 SW 개발\n필수 요건\nROS2 경험\n우대 사항\nGit 경험", "images": [], "is_image": False}
-    assert bd.fill(j, info, TODAY) == "업무·필수 확인"
-    assert j.raw["필수"] == "- 사용자가 확인한 조건" and j.raw["담당 업무"] == "- 로봇 SW 개발"
-    assert j.raw["우대"] == "- Git 경험" and j.raw["상세 확인일"] == TODAY.isoformat()
+    assert bd.fill(j, info, TODAY) == "본문 저장"                 # 항목 칸은 규칙으로 채우지 않는다(AI 상세 확인이 채움)
+    assert j.raw["필수"] == "- 사용자가 확인한 조건" and "담당 업무" not in j.raw
+    assert j.raw["원문 본문"].startswith("담당 업무")
 
 
 def test_image_or_missing_body_stays_unclassified():
@@ -74,3 +74,13 @@ def test_retry_errors_only_retries_once_on_same_day(client):
         retry.raw = {**retry.raw, "상세 재조회 시도": 2}
         db.commit()
         assert bd.targets(db, TODAY, 10, retry_errors=True) == []
+
+
+def test_focus_selects_ax_ai_vision_robot_sw_only():
+    j_hit = _job({"직무 분류": ["로봇 SW"], "분야": []})
+    j_hit.title = "머신비전 SW 개발자"
+    j_miss = _job({"직무 분류": ["영업"], "분야": []})
+    j_miss.title = "영업 대리"
+    assert bd.FOCUS_RE.search(bd.focus_text(j_hit))
+    assert not bd.FOCUS_RE.search(bd.focus_text(j_miss))
+    assert bd.FOCUS_RE.search("ROS2 개발")
