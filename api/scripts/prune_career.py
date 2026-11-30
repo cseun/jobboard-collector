@@ -12,6 +12,7 @@ import json
 
 MIN_YEARS = 3
 KEEP_CATS = {"로봇 SW(제어·ROS)", "비전·영상처리 SW", "AI·LLM·AX"}
+DROP_CATS: set[str] = set()   # --drop-cat 으로 지정한 직무 분류는 경력과 상관없이 삭제(유지 직무가 함께 있으면 유지)
 
 
 def decide(raw: dict, career_min_fn) -> str:
@@ -19,6 +20,8 @@ def decide(raw: dict, career_min_fn) -> str:
     cats = set(raw.get("직무 분류") or [])
     if cats & KEEP_CATS:
         return "keep"
+    if cats & DROP_CATS:
+        return "delete"
     text = raw.get("신입·경력(원문)") or raw.get("신입·경력") or ""
     years = career_min_fn(text)
     if years is None:
@@ -35,7 +38,9 @@ def main(argv=None) -> int:
     from app.models import utcnow
     ap = argparse.ArgumentParser(description="유지 직무 밖의 3년 이상 경력 공고 삭제 표시(기본: 미리보기)")
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--drop-cat", action="append", default=[], help="경력과 상관없이 삭제할 직무 분류(여러 번 지정 가능). 예: 웹·앱·서버")
     a = ap.parse_args(argv)
+    DROP_CATS.update(a.drop_cat)
     counts = {"keep": 0, "delete": 0, "unknown": 0, "보호(개인 데이터 참조)": 0}
     rows = []
     with SessionLocal() as db:
