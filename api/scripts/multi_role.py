@@ -23,7 +23,7 @@ from scripts import sync_sheet as ss
 # 내 구직 대상 직무. 일반 웹·앱과 제약 제조/영업 등은 자동 선택하지 않는다.
 TARGET = re.compile(
     r"ROS|로봇\s*(?:SW|소프트웨어|제어|시스템)|임베디드|펌웨어|PLC|자동화\s*제어|"
-    r"장비\s*(?:제어|SW|소프트웨어)|비전|영상\s*처리|컴퓨터\s*비전|QA|SW\s*테스트|"
+    r"장비\s*(?:제어|SW|소프트웨어)|비전|Vision|영상\s*처리|컴퓨터\s*비전|QA|SW\s*테스트|"
     r"소프트웨어\s*검증|\bAI\b|LLM|RAG|인공지능|생성형|AX\s*엔지니어|MES|스마트\s*팩토리|자율주행",
     re.I,
 )
