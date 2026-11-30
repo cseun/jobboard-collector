@@ -56,7 +56,7 @@ def test_apply_splits_and_marks_parent(client):
         parent = db.query(Job).filter(Job.source_key == URL1).one()
         assert parent.raw.get("합본 공고 표시")
         titles = sorted(j.title for j in db.query(Job).all() if j.source_key != URL1)
-        assert titles == ["IT", "Vision SW"]
+        assert titles == ["2026년 11월 테크윙 각 부문 - IT", "2026년 11월 테크윙 각 부문 - Vision SW"]
 
 
 def test_single_role_is_marked_checked_and_not_rechecked(client):

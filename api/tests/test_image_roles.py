@@ -53,8 +53,8 @@ def test_two_roles_are_split_without_verification(client):
         out = ir.run_images(db, 5, True, lambda urls, common: {"truncated": False, "data": data}, date(2026, 11, 30))
         assert out["나눔"] == 1
         titles = sorted(j.title for j in db.query(Job).all() if j.source_key != URL)
-        assert "AI 엔지니어" in titles and "머신비전 검사 SW 개발" in titles
-        child = next(j for j in db.query(Job).all() if j.title == "AI 엔지니어")
+        assert "이미지 공고 - AI 엔지니어" in titles and "이미지 공고 - 머신비전 검사 SW 개발" in titles
+        child = next(j for j in db.query(Job).all() if j.title == "이미지 공고 - AI 엔지니어")
         assert child.raw["전형 절차"] == "서류→면접" and child.location == "경기 용인"
 
 
