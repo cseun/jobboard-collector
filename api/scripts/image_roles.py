@@ -143,6 +143,9 @@ def run_images(db, max_n: int, apply: bool, reader, today: date | None = None, c
                 raw = dict(j.raw or {}); raw["이미지 직무 검사"] = today.isoformat(); j.raw = raw
             continue
         roles = normalize(res.get("data"), common)
+        from app.welfare import welfare_categories as _wc
+        for r in roles:
+            r["benefits"] = _wc(db, " / ".join(str(x) for x in (r.get("benefits") or [])))
         if len(roles) == 1:
             # 직무가 하나면 나누지 않고, 그 직무 내용으로 이 공고의 빈칸만 채운다(이미 있는 값은 건드리지 않음).
             out["단일·채움"] = out.get("단일·채움", 0) + 1

@@ -45,6 +45,10 @@ def init_db() -> None:
     """표를 만들고, 이미 있는 표에 새로 생긴 칸(비어도 되는 칸)을 덧붙입니다. 여러 번 불러도 안전합니다.
     (create_all은 새 표만 만들고 기존 표에 칸을 추가하지 않기 때문에 필요합니다.)"""
     Base.metadata.create_all(engine)
+    from .welfare import seed_welfare
+    from sqlalchemy.orm import sessionmaker as _sm
+    with _sm(bind=engine)() as _s:
+        seed_welfare(_s)
     insp = inspect(engine)
     with engine.begin() as conn:
         for table in Base.metadata.sorted_tables:

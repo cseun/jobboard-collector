@@ -73,6 +73,15 @@ def _hide_deleted_jobs(state):
             with_loader_criteria(Job, lambda cls: cls.deleted_at.is_(None), include_aliases=True))
 
 
+class WelfareKeyword(Base):
+    """공고 복지를 대표 항목으로 묶을 때 쓰는 키워드. 본문 복지 문장에 keyword가 LIKE로 들어 있으면 category로 분류한다."""
+    __tablename__ = "welfare_keywords"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    keyword: Mapped[str] = mapped_column(String(40))
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class SharedData(Base):
     """공용 데이터 덩어리(기업정보, 면접 후기, 잡플래닛 등)를 key별 JSON으로 보관."""
     __tablename__ = "shared_data"
