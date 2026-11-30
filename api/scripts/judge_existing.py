@@ -48,9 +48,11 @@ def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str |
         if res.get("실패 이유"):
             out["실패 이유"] = res["실패 이유"]
         cnt = {"○": 0, "△": 0, "필": 0, "×": 0}
-        xs, ts, fs = [], [], []
+        xs, ts, fs, tt = [], [], [], []
         for j, r in zip(jobs, res["result"]):
             cnt[r["v"]] += 1
+            if r.get("t") and r["t"] != (j.title or ""):
+                tt.append(f"[{j.id}] {j.title or ''}  →  {r['t']}  ({r.get('t_src')})")
             line = f"[{j.id}] {j.company} | {(j.title or '')[:60]} ({r['w']})"
             if r["v"] == "×":
                 xs.append(line)
@@ -73,6 +75,7 @@ def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str |
             db.commit()
         if rechecked:
             out["× 재확인"] = rechecked
+        out[f"제목 바뀔 공고 {len(tt)}건(최대 {SHOW})"] = tt[:SHOW]
         out.update({"○": cnt["○"], "△": cnt["△"], "필(필드엔지니어)": cnt["필"], "×": cnt["×"], f"× 목록(최대 {SHOW})": xs[:SHOW], f"△ 목록(최대 {SHOW})": ts[:SHOW], f"필 목록(최대 {SHOW})": fs[:SHOW]})
         return out
 
