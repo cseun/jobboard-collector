@@ -56,3 +56,10 @@ def test_it_role_not_included_when_company_is_not_manufacturing():
 def test_prompt_asks_for_target_roles_only():
     from scripts.role_split import PROMPT
     assert "구직 대상 직무만" in PROMPT and "영업" in PROMPT
+
+
+def test_it_ops_role_included_by_company_business_not_name():
+    from scripts.role_split import mark_it_ops
+    roles = [{"title": "IT", "tasks": ["사내 업무시스템(그룹웨어, ERP) 운영 및 개발"]}]
+    assert mark_it_ops(roles, "반도체 후공정 검사장비 제조")[0].get("manual_target") is True
+    assert not mark_it_ops(roles, "소프트웨어 개발 및 교육")[0].get("manual_target")

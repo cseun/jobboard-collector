@@ -26,7 +26,7 @@ PROMPT = (
 )
 LIST_FIELDS = ("tasks", "required", "preferred")
 IT_OPS = re.compile(r"ERP|그룹웨어|업무시스템|파일서버|\bAD\b")
-MFG = re.compile(r"제조|반도체|로봇|스마트\s*팩토리|스마트팩토리|공장|장비")
+MFG = re.compile(r"제조|반도체|로봇|스마트\s*팩토리|스마트팩토리|스마트\s*공장|공장|장비|자동화|디스플레이")
 TEXT_FIELDS = ("location", "career", "education")
 
 
@@ -35,6 +35,20 @@ def company_context(raw: dict) -> str:
     info = (raw or {}).get("회사 정보") or {}
     parts = [(raw or {}).get("회사 설명·제품"), info.get("사업내용"), info.get("업종"), (raw or {}).get("회사 업종")]
     return " ".join(str(p) for p in parts if p and str(p).strip() not in ("미확인", "-", "원문 확인 필요"))
+
+
+def mark_it_ops(roles: list[dict], company_text: str) -> list[dict]:
+    """사내 IT 운영 직무(ERP·그룹웨어 등)는 회사 분야·사업내용이 제조·로봇·스마트공장일 때만 포함한다.
+    company_text는 회사 설명·사업내용·업종(회사 이름이 아님)."""
+    out = []
+    for r in roles or []:
+        r = dict(r)
+        text = str(r.get("title") or "") + " " + " ".join(str(x) for x in (r.get("tasks") or []))
+        if IT_OPS.search(text) and MFG.search(company_text or "") and not r.get("manual_target"):
+            r["manual_target"] = True
+            r["manual_reason"] = "회사 분야·사업내용이 제조·로봇·스마트공장 — 사내 IT(ERP·그룹웨어 등) 운영 직무 포함"
+        out.append(r)
+    return out
 
 
 def _in_text(s: str, text: str) -> bool:

@@ -257,7 +257,9 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
             continue
         v = verdict(data)
         out["○" if v == "○" else "×" if v == "×" else "△ 유지"] += 1
+        from scripts.role_split import company_context, mark_it_ops
         roles = [grounded(r, (j.raw or {}).get("원문 본문") or "") for r in roles_of(data)]
+        roles = mark_it_ops(roles, company_context(j.raw or {}))         # 사내 IT 직무: 회사 분야·사업내용으로 판단
         row = {"id": j.id, "회사": j.company, "제목": j.title[:40], "판정": v, "직무": [r["title"] for r in roles]}
         out["결과"].append(row)
         if apply:
