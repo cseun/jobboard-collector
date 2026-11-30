@@ -11,37 +11,45 @@
 import argparse
 import csv
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 
 def company_key(name: str) -> str:
     return re.sub(r"\(주\)|㈜|주식회사|[\s()·\-]", "", name or "").lower()
 
 
-def sheet_names(csv_path: str) -> dict[str, set[str]]:
-    names = defaultdict(set)
+def sheet_names(csv_path: str) -> dict[str, Counter]:
+    names = defaultdict(Counter)
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
             n = (row.get("기업명") or "").strip()
             if n:
-                names[company_key(n)].add(n)
+                names[company_key(n)][n] += 1
     return names
 
 
-def plan(jobs, names: dict[str, set[str]]):
-    """jobs 각각에 대해 바꿀 이름을 정한다. 반환: (바꿀 목록, 애매해서 건너뛴 회사 목록)."""
-    changes, ambiguous = [], []
+def pick_name(counter: Counter) -> str:
+    """시트에서 가장 많이 쓰인 이름. 같은 횟수면 법인 표기('(주)', '㈜', '주식회사')가 앞에 붙은 이름."""
+    def rank(item):
+        name, cnt = item
+        legal_front = bool(re.match(r"\(주\)|㈜|주식회사", name))
+        return (-cnt, not legal_front, name)
+    return sorted(counter.items(), key=rank)[0][0]
+
+
+def plan(jobs, names: dict[str, Counter]):
+    """jobs 각각에 대해 바꿀 이름을 정한다. 반환: (바꿀 목록, 시트 표기가 갈린 회사 목록(정한 이름 포함))."""
+    changes, decided = [], {}
     for j in jobs:
         k = company_key(j.company)
         if k not in names:
             continue
-        if len(names[k]) > 1:
-            ambiguous.append((k, sorted(names[k])))
-            continue
-        target = next(iter(names[k]))
+        target = decided.get(k) or pick_name(names[k])
+        decided[k] = target
         if j.company != target:
             changes.append((j, j.company, target))
-    return changes, sorted({tuple(a[1]) for a in ambiguous})
+    split = sorted((pick_name(c), dict(c)) for c in names.values() if len(c) > 1)
+    return changes, split
 
 
 def main(argv=None) -> int:
@@ -60,7 +68,9 @@ def main(argv=None) -> int:
         for old, new in pairs:
             print(f"  {old}  →  {new}")
         if ambiguous:
-            print("건너뜀(시트에 이름이 여러 개라 사람이 정해야 함):", ambiguous)
+            print("시트 표기가 갈린 회사(대표 이름 = 시트에서 가장 많이 쓰인 것):")
+            for chosen, counts in ambiguous:
+                print(f"  → {chosen}   {counts}")
         if not a.apply:
             print("→ 저장하려면 --apply")
             return 0
