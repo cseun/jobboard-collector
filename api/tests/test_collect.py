@@ -565,3 +565,12 @@ def test_image_compare_reuses_baseline(monkeypatch, tmp_path):
     assert "$0.0400" in md or "0.0400" in md
     # 800x3000: 긴 변 2576으로 줄이면 687x2576 → 25*92=2300토큰 (한 장)
     assert ic.est_image_tokens([(buf.getvalue(), "image/png")]) == 2300
+
+
+def test_three_year_limit_outside_core_categories_only():
+    p_other = {"title": "PLC 엔지니어", "company": "테스트회사", "career": "경력 5년↑", "edu": ""}
+    p_core = {"title": "AI 엔지니어", "company": "테스트회사", "career": "경력 5년↑", "edu": ""}
+    p_new = {"title": "PLC 엔지니어", "company": "테스트회사", "career": "경력 3년↑", "edu": ""}
+    assert co.skip_reason(p_other)
+    assert co.skip_reason(p_core) == ""
+    assert co.skip_reason(p_new) == ""

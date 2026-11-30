@@ -294,6 +294,10 @@ def senior_check(flagged: list[tuple[dict, dict]], key: str | None, model: str, 
     return drops, info
 
 
+MAX_CAREER_OTHER = 3                             # AX·AI·로봇 SW·비전 밖의 직무는 요구 경력 3년 초과면 저장하지 않음
+CORE_CATS = {"로봇 SW(제어·ROS)", "비전·영상처리 SW", "AI·LLM·AX"}
+
+
 def skip_reason(p: dict, max_career: int = MAX_CAREER, exclude: list[str] | None = None, keep_grad: bool = False) -> str:
     """저장하지 않을 이유(없으면 빈 글자). 내 조건과 한참 먼 공고가 보드를 채우지 않게 합니다."""
     for w in exclude or []:
@@ -302,6 +306,10 @@ def skip_reason(p: dict, max_career: int = MAX_CAREER, exclude: list[str] | None
     c = career_min(p["career"])
     if max_career >= 0 and c is not None and c > max_career:
         return f"경력 {max_career}년 초과 요구"
+    if max_career >= 0 and c is not None and c > MAX_CAREER_OTHER:
+        cats = set(ss.classify(p["title"], p["company"]).get("직무 분류", []))
+        if not (cats & CORE_CATS):                 # AX·AI·로봇 SW·비전은 예외(상한 max_career까지)
+            return f"경력 {MAX_CAREER_OTHER}년 초과 요구(AX·AI·로봇·비전 외)"
     if not keep_grad and re.search(r"석사|박사", p["edu"]):
         return "석사·박사 요건"
     return ""
