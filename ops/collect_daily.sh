@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 하루 한 번 수집기를 돌립니다(cron이 부름). 직접 실행해도 됩니다: sudo bash ops/collect_daily.sh
 # - 이미 돌고 있으면 겹쳐 실행하지 않음(flock) · 최대 2시간 · 로그는 ~/jobboard-collect.log (오래된 줄은 자동 정리)
-# - 수집이 끝나면 이어서 ① 회사 정보(scripts.enrich_companies, COMPANY_MAX·기본 40) ② 마감 갱신(scripts.refresh_status, REFRESH_MAX·기본 150) ③ 빈칸 채우기(FILL_MAX·기본 10) ④ 지원 준비 요청 처리(PREP_MAX·기본 3). 각각 0이면 건너뜀. 회사 정보 단계는 번호 찾기(FIND_MAX·기본 30)·뉴스(NEWS_MAX·기본 30)도 함께 함
+# - 수집이 끝나면 이어서 ① 회사 정보(scripts.enrich_companies, COMPANY_MAX·기본 40) ② 마감 갱신(scripts.refresh_status, REFRESH_MAX·기본 400) ③ 빈칸 채우기(FILL_MAX·기본 10) ④ 지원 준비 요청 처리(PREP_MAX·기본 3). 각각 0이면 건너뜀. 회사 정보 단계는 번호 찾기(FIND_MAX·기본 30)·뉴스(NEWS_MAX·기본 30)도 함께 함
 # - 회사 정보 정리(회사명 통일 → 회사 정보 공유 → 회사 설명 정리, AI 호출 없음)
 # - 수집 직후 오늘 수집분 복수 직무 분할(ROLE_SPLIT_MAX·기본 200, 0이면 끔) → 오늘 수집분 빈칸 채우기(FILL_NEW_MAX·기본 100, 0이면 끔) → 이후 기존 적체분 빈칸 채우기(FILL_MAX·기본 10)
 # - 환경변수로 바꾸기: COLLECT_ARGS="--apply --details --ai-images 20"  COLLECT_SOURCE="saramin,jobkorea"(기본. 원티드는 서버 IP를 막아서(403) 내 PC Chrome 예약으로 받음 → docs/LOCAL_WANTED_COLLECTION.md)  COLLECT_EMAIL=내@메일
@@ -34,9 +34,9 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     echo "--- 기존 공고 상세 재조회(최대 ${DETAIL_BACKFILL_MAX}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.backfill_details --apply --max "${DETAIL_BACKFILL_MAX}"
   fi
-  if [ "${REFRESH_MAX:-150}" != "0" ]; then
-    echo "--- 마감 갱신(최대 ${REFRESH_MAX:-150}건) ---"
-    timeout 3600 docker compose exec -T api python -m scripts.refresh_status --apply --max "${REFRESH_MAX:-150}"
+  if [ "${REFRESH_MAX:-400}" != "0" ]; then
+    echo "--- 마감 갱신(최대 ${REFRESH_MAX:-400}건) ---"
+    timeout 3600 docker compose exec -T api python -m scripts.refresh_status --apply --max "${REFRESH_MAX:-400}"
   fi
   if [ "${ROLE_SPLIT_MAX:-30}" != "0" ]; then
     # 오늘 수집한 상세 공고 중 복수 직무인 것을 직무별 공고로 나눔(AI 호출 상한 ROLE_SPLIT_MAX, 기본 30건)

@@ -74,7 +74,8 @@ def candidates(db, ref: date, sources: list[str], limit: int) -> list[Job]:
         if not gaps.is_active(j) or kind not in sources or kind not in STATUS_CHECK or raw.get(CHECKED) == ref.isoformat():
             continue
         out.append(j)
-    out.sort(key=lambda j: (0 if unknown_deadline(j) else 1, (j.raw or {}).get(CHECKED) or "", j.id))
+    # 우선순위: 미정 마감 → 마감일이 가까운 순 → 오래 확인하지 않은 순 (조기 마감은 임박한 공고에 많음)
+    out.sort(key=lambda j: (0 if unknown_deadline(j) else 1, j.deadline_date or date.max, (j.raw or {}).get(CHECKED) or "", j.id))
     return out[:limit]
 
 
