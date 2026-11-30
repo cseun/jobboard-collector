@@ -41,8 +41,8 @@ def main(argv=None) -> int:
     from app.db import SessionLocal
     from app.models import Job
     from app.routers import ai as ai_mod
-    from scripts.collect import TEXT_AI_MODEL, _ai_key
-    model = TEXT_AI_MODEL
+    from scripts.collect import _ai_key
+    model = "claude-haiku-5-5"   # 텍스트 판정 모델(고정: 서버의 collect.py 버전에 기대지 않음)
     results = {}
     with SessionLocal() as db:
         key = _ai_key(db, None)
