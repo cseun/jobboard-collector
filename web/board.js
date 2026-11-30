@@ -11,6 +11,7 @@ function md(s) {
 const plain = s => String(s ?? '').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 const normQ = s => String(s ?? '').trim().replace(/\s+/g, ' ');
 const jobIdOf = u => { const m = String(u ?? '').match(/(?:rec_idx=|\/wd\/|GI_Read\/)(\d+)/); return m ? m[1] : ''; };
+const jobCopyBtn = j => { const id = linksOf(j.r['원문 URL']).map(l => jobIdOf(l.u)).find(Boolean); return id ? `<button type="button" class="link-btn job-copy" data-jid="${esc(id)}" title="공고 주소 복사" aria-label="공고 주소 복사"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>` : ''; };
 const jobIdQuery = s => { const q = normQ(s); if (/^\d{5,}$/.test(q)) return q; const m = q.match(/rec_idx=(\d+)|\/wd\/(\d+)|GI_Read\/(\d+)/); return m ? (m[1] || m[2] || m[3]) : ''; };
 const linksOf = s => [...String(s ?? '').matchAll(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g)].map(m => ({ t: m[1], u: m[2] }))
   .concat([...String(s ?? '').replace(/\[[^\]]+\]\([^)]*\)/g, '').matchAll(/https?:\/\/[^\s)|]+/g)].map(m => ({ t: '원문', u: m[0] })));
@@ -187,11 +188,10 @@ function fitBox(j) {
 }
 function jobCard(j, opts = {}) {
   const r = j.r, links = linksOf(r['원문 URL']), q = reqOf(j), k = prepKey(j), fp = fitParts(j);
-  const jid = links.map(l => jobIdOf(l.u)).find(Boolean) || '';
   const fq = a => a.map(g => g.split('|').join(' 또는 ')).join(' · ');
   return `<details class="card${apCls(j)}" data-jk="${esc(k)}"><summary class="js3">${ddayBox(j.dd, r['마감(KST)'])}
     <div class="head"><div class="co">${coA(j.company)}${j.isNew ? `<span class="pill new">신규 · ${r['등록일'] ? esc(mdOf(r['등록일'])) + ' 등록' : r['최초 수집'] && !r['최초 수집 추정'] ? esc(mdOf(r['최초 수집'])) + ' 수집' : esc(r['최종 확인']) + ' 확인'}</span>` : ''}${j.listOnly ? '<span class="pill">목록만 확인</span>' : ''}${trackPill(r)}${pfPill(j)}${opts.tag || ''}</div>
-    <div class="role">${esc(j.title)}${jid ? ` <button type="button" class="job-copy" data-jid="${esc(jid)}" title="공고 주소 복사" aria-label="공고 주소 복사">🔗</button>` : ''}</div>
+    <div class="role">${esc(j.title)}</div>
     <div class="meta"><span>${esc(plain(r['근무 위치']))}${j.area && j.area !== '미확인' ? ` · ${esc(j.area)}` : ''}</span><span>·</span><span>${esc(plain(r['신입·경력']))}</span>${/인턴|계약직/.test(empOf(j)) ? `<span class="pill warn" title="고용형태: ${esc(empOf(j))}">💼 ${esc(empOf(j))}</span>` : ''}${j.fit ? `<span class="pill ${j.fit === 'high' ? 'high' : j.fit === 'mid' ? 'mid' : ''}">${FIT_LABEL[j.fit]} · ✅${fp.good.length}${fp.gap ? ` ❌${fp.gap.length}` : ''}</span>` : ''}${eduFlag(r)}</div>
     ${r['분야'] ? `<div class="meta"><span>${esc(r['분야'].join(' · '))}</span><span>·</span><span>🧩 ${esc(r['직무 분류'].join(' · '))}</span></div>` : ''}
     ${coLine(r)}</div>${apSide(j)}</summary>
@@ -2315,7 +2315,7 @@ function apCls(j) { const a = appOfJob(j), l = a && apLast(a); return l ? ' st-'
 function apSide(j) { // 카드 우측 상단: 지금 상태 배지 + 🤔 보류 + ⭐ 관심 + ⋯ 메뉴
   const a = appOfJob(j), ref = apRefOf(a, j), l = a && apLast(a), on = apStar(a);
   const fin = l && appGroup(a) === 'final', act = fin ? `data-aped="${esc(ref)}|${appHist(a).length - 1}"` : `data-apadd="${esc(ref)}"`;
-  return `<div class="cd-side" data-apside="${esc(ref)}"><button type="button" class="card-menu" data-cmenu="${esc(prepKey(j))}" aria-haspopup="menu" aria-label="더보기 메뉴" title="더보기 — 지원 준비·제외 등">⋯</button>${l ? `<button type="button" class="st-badge ${apTone(l.s)}" ${act} title="${esc(l.s)}${l.d ? ' · ' + l.d : ''} — 눌러서 ${fin ? '고치기' : '다음 단계 추가'}">${esc(String(l.s).replace(/\(.*?\)/g, '').trim())}${l.d ? ` <i>${mmdd(l.d)}</i>` : ''}</button>` : `<button type="button" class="st-badge none" ${act} title="지원했으면 눌러서 기록해요">+ 지원 이력</button>`}<button type="button" class="hold-btn${a && a.hold ? ' on' : ''}" data-hold="${esc(ref)}" aria-pressed="${!!(a && a.hold)}" title="${a && a.hold ? '보류 해제' : '보류 — 지원할지 고민 중'}" aria-label="${a && a.hold ? '보류 해제' : '보류로 표시'}">🤔</button><button type="button" class="star-btn${on ? ' on' : ''}" data-star="${esc(ref)}" aria-pressed="${on}" title="${on ? '관심 해제' : '관심 공고로 표시'}" aria-label="${on ? '관심 해제' : '관심 공고로 표시'}">${on ? '★' : '☆'}</button></div>`;
+  return `<div class="cd-side" data-apside="${esc(ref)}"><button type="button" class="card-menu" data-cmenu="${esc(prepKey(j))}" aria-haspopup="menu" aria-label="더보기 메뉴" title="더보기 — 지원 준비·제외 등">⋯</button>${l ? `<button type="button" class="st-badge ${apTone(l.s)}" ${act} title="${esc(l.s)}${l.d ? ' · ' + l.d : ''} — 눌러서 ${fin ? '고치기' : '다음 단계 추가'}">${esc(String(l.s).replace(/\(.*?\)/g, '').trim())}${l.d ? ` <i>${mmdd(l.d)}</i>` : ''}</button>` : `<button type="button" class="st-badge none" ${act} title="지원했으면 눌러서 기록해요">+ 지원 이력</button>`}<button type="button" class="hold-btn${a && a.hold ? ' on' : ''}" data-hold="${esc(ref)}" aria-pressed="${!!(a && a.hold)}" title="${a && a.hold ? '보류 해제' : '보류 — 지원할지 고민 중'}" aria-label="${a && a.hold ? '보류 해제' : '보류로 표시'}">🤔</button>${jobCopyBtn(j)}<button type="button" class="star-btn${on ? ' on' : ''}" data-star="${esc(ref)}" aria-pressed="${on}" title="${on ? '관심 해제' : '관심 공고로 표시'}" aria-label="${on ? '관심 해제' : '관심 공고로 표시'}">${on ? '★' : '☆'}</button></div>`;
 }
 // ⋯ 카드 바깥 메뉴 — 접힌 카드에서 바로 지원 준비·지원 이력·관심 회사·원문·면접 후기·제외
 const jobByKey = k => jobs.find(x => prepKey(x) === k) || overseas.find(x => prepKey(x) === k);
