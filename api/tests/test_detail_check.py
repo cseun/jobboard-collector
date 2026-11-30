@@ -143,3 +143,18 @@ def test_family_and_child_tuition_go_to_childcare_category():
         assert welfare_categories(db, "자녀학자금 가족수당") == ["출산·육아 지원"]
         assert welfare_categories(db, "의료비지원(가족)") == ["건강검진·의료"]
         assert welfare_categories(db, "본인학자금 지원") == ["교육·자기계발"]
+
+
+def test_new_welfare_categories():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models import Base
+    from app.welfare import seed_welfare, welfare_categories
+    eng = create_engine("sqlite://")
+    Base.metadata.create_all(eng)
+    with Session(bind=eng) as db:
+        seed_welfare(db)
+        assert welfare_categories(db, "명절선물/귀향비 생일선물/파티") == ["경조사 지원", "명절·생일 선물"]
+        assert welfare_categories(db, "장기근속자 포상 우수사원포상") == ["장기근속 포상"]
+        assert welfare_categories(db, "사내동호회 운영") == ["사내동호회·체육"]
+        assert welfare_categories(db, "복지 포인트 지급") == ["복지포인트"]
