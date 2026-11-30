@@ -52,19 +52,27 @@ def main(argv=None) -> int:
     key_hint = arg if arg.startswith("http") else f"saramin:{arg}"
     with SessionLocal() as db:
         job = next((j for j in db.query(Job).all() if canon(j.source_key) == canon(key_hint)), None)
-        if job is None:
-            print("보드에 없는 공고입니다.")
-            return 1
-        urls = image_urls(job.raw)
+        if job is not None:
+            urls = image_urls(job.raw)
+            title, company = job.title, job.company
+        else:
+            # 보드에 없으면 사람인 상세 페이지에서 이미지 주소를 직접 읽는다(DB는 바꾸지 않음)
+            from scripts import collect as co
+            from scripts.collect import DETAIL_URL, parse_detail
+            rid = canon(key_hint).split(":")[1]
+            html = co.Fetcher(sleep=(0, 0), max_requests=5).get(DETAIL_URL.format(id=rid))
+            info = parse_detail(html)
+            urls = list(info.get("images") or [])
+            title, company = f"(보드 밖) rec_idx={rid}", "(보드 밖)"
         if not urls:
-            print("이미지 공고가 아닙니다(이미지 주소 없음). 이 비교는 이미지 공고에만 쓸 수 있습니다.")
+            print("이미지 주소를 찾지 못했습니다. 이미지 공고가 아니거나 페이지 구조가 다릅니다.")
             return 1
         api_key = _ai_key(db, None)
     model = AI_MODEL
     a = ai_read_images(urls, api_key, model)
     b = run_b(urls, api_key, model)
     summary = {
-        "공고": f"{job.company} | {job.title[:40]}",
+        "공고": f"{company} | {title[:40]}",
         "이미지 조각 수": a.get("images"),
         "A(항목만)": {"입력 토큰": a["tokens_in"], "출력 토큰": a["tokens_out"], "비용 $": round(a["cost_usd"] or 0, 5),
                     "결과 글자 수": len(json.dumps(a["data"], ensure_ascii=False))},
