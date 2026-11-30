@@ -97,7 +97,8 @@ MIN_BODY = 100
 
 
 def run_new(db, since, max_n: int, apply: bool, reader, today=None) -> dict:
-    """since 이후 처음 수집된 공고 중 상세 본문이 있는 것을 검사해, 직무가 2개 이상이면 나눈다.
+    """아직 검사하지 않은 상세 본문 공고를 검사해, 직무가 2개 이상이면 나눈다.
+    since가 None이면 날짜와 무관하게 전부(검사 안 한 것) 대상 — 상한에 걸린 공고도 다음 날 이어서 검사된다.
     한 번 검사한 공고는 '직무 분할 검사' 표시를 남겨 다음에 다시 AI를 부르지 않는다(미리보기는 표시하지 않음)."""
     from datetime import date as _d
     from sqlalchemy import select
@@ -105,7 +106,7 @@ def run_new(db, since, max_n: int, apply: bool, reader, today=None) -> dict:
     today = today or _d.today()
     out = {"mode": "저장함" if apply else "미리보기", "검사": 0, "나눔": 0, "직무 수": 0, "단일·건너뜀": 0, "결과": []}
     jobs = [j for j in db.execute(select(Job).order_by(Job.id.desc())).scalars()
-            if str((j.raw or {}).get("최초 수집") or "") >= since.isoformat()
+            if (since is None or str((j.raw or {}).get("최초 수집") or "") >= since.isoformat())
             and not (j.raw or {}).get("합본 공고 표시") and not (j.raw or {}).get(CHECKED)
             and len((j.raw or {}).get("원문 본문") or "") >= MIN_BODY]
     for j in jobs[:max_n]:
@@ -132,16 +133,18 @@ def main(argv=None) -> int:
     ap.add_argument("--parent", default="", help="원본 공고의 원문 URL")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--model", default=None)
-    ap.add_argument("--new-since", help="이 날짜(YYYY-MM-DD) 이후 수집 공고를 전부 검사 (--parent 대신 사용)")
+    ap.add_argument("--new-since", help="이 날짜(YYYY-MM-DD) 이후 수집 공고만 검사 (--parent 대신 사용)")
+    ap.add_argument("--all", action="store_true", help="검사하지 않은 상세 공고 전부 검사 (--parent 대신 사용, 매일 실행용)")
     ap.add_argument("--max", type=int, default=30, help="한 번에 검사할 최대 공고 수(AI 호출 상한)")
     a = ap.parse_args(argv)
-    if a.new_since:
+    if a.new_since or a.all:
         from datetime import date as _date
+        since = _date.fromisoformat(a.new_since) if a.new_since else None
         with SessionLocal() as db:
-            print(json.dumps(run_new(db, _date.fromisoformat(a.new_since), a.max, a.apply, ai_reader(a.model)), ensure_ascii=False, indent=2))
+            print(json.dumps(run_new(db, since, a.max, a.apply, ai_reader(a.model)), ensure_ascii=False, indent=2))
         return 0
     if not a.parent:
-        raise SystemExit("--parent 또는 --new-since 중 하나가 필요합니다.")
+        raise SystemExit("--parent, --new-since, --all 중 하나가 필요합니다.")
     with SessionLocal() as db:
         parent = next((j for j in db.execute(select(Job)).scalars() if ss.canon(j.source_key) == ss.canon(a.parent)), None)
         if parent is None:

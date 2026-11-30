@@ -23,6 +23,10 @@ def _add(db, url, title, body):
                     "원문 본문": body, "최초 수집": TODAY.isoformat(), "기업명": "(주)테크윙", "회사 설명·제품": "반도체 후공정 검사장비 제조"}))
 
 
+def _raw_of(db, url):
+    return dict(db.query(Job).filter(Job.source_key == url).one().raw or {})
+
+
 def _two_role_reader(text):
     return {"roles": [
         {"title": "Vision SW", "location": "동탄사업장", "tasks": ["반도체 장비 Vision 응용프로그램 개발"],
@@ -63,3 +67,17 @@ def test_single_role_is_marked_checked_and_not_rechecked(client):
         assert first["단일·건너뜀"] == 1
         second = rs.run_new(db, TODAY, 10, True, _single_reader, TODAY)
         assert second["검사"] == 0
+
+
+def test_no_date_filter_checks_backlog_and_cap_carries_over(client):
+    old = date(2026, 11, 20)
+    with SessionLocal() as db:
+        _add(db, URL1, "2026년 11월 테크윙 각 부문 채용", BODY)
+        db.flush()
+        db.query(Job).filter(Job.source_key == URL1).one().raw = {**_raw_of(db, URL1), "최초 수집": old.isoformat()}
+        _add(db, URL2, "Vision SW 신입", BODY)
+        db.commit()
+        first = rs.run_new(db, None, 1, True, _single_reader, TODAY)
+        assert first["검사"] == 1
+        second = rs.run_new(db, None, 10, True, _single_reader, TODAY)
+        assert second["검사"] == 1          # 상한에 걸린 나머지가 다음 실행에서 검사됨
