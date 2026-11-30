@@ -25,3 +25,13 @@ def test_deleted_jobs_are_hidden_by_default_and_visible_with_include_deleted():
     assert [j.source_key for j in visible] == ["https://x/1"]
     everything = db.execute(select(Job).execution_options(include_deleted=True)).scalars().all()
     assert len(everything) == 2
+
+
+def test_collect_known_keys_include_deleted_postings():
+    from scripts.collect import known_keys
+    db = _session()
+    a, b = _job("https://x/1"), _job("https://x/2")
+    db.add_all([a, b]); db.commit()
+    b.deleted_at = datetime(2026, 11, 30)
+    db.commit()
+    assert known_keys(db) == {"https://x/1", "https://x/2"}
