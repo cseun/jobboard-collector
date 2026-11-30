@@ -45,3 +45,10 @@ def test_semicolon_keeps_only_title_part():
 def test_drops_reposting_marker():
     assert clean_title("로봇 개발자 재공고") == "로봇 개발자"
     assert clean_title("머신비전 SW 개발자(신입·과장급) 재공고") == "머신비전 SW 개발자 (신입)"
+
+
+def test_join_role_title_is_posting_name_dash_role():
+    from app.title_clean import join_role_title
+    assert join_role_title("[사람인] 머신비전 SW 개발자 채용", "검사 SW 개발") == "머신비전 SW 개발자 - 검사 SW 개발"
+    assert join_role_title("상시인재Pool (희망직무: 필드엔지니어)", "필드엔지니어") == "상시인재Pool - 필드엔지니어"
+    assert join_role_title("로봇 SW 개발자", "로봇 SW 개발자") == "로봇 SW 개발자"

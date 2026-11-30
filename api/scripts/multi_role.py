@@ -86,6 +86,8 @@ def import_roles(db, payload: dict, apply: bool = False) -> dict:
         old = existing.get(key)
         raw = dict((old.raw if old else parent.raw) or {})
         raw.pop("합본 공고 표시", None)
+        from app.title_clean import join_role_title
+        title = join_role_title(parent.title or "", title)            # 직무별 공고: 공고명 - 직무
         raw.update({"공고명·담당 업무": title, "직무별 공고 키": key, "합본 공고 키": parent.source_key, "합본 공고명": parent.title,
                     "직무 분할 출처": "원문 확인 JSON", "필수·우대 출처": "직무별 원문 확인 JSON",
                     "필수": _lines(role.get("required")), "우대": _lines(role.get("preferred"))})

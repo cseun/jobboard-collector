@@ -50,6 +50,21 @@ def _tag(raw: str) -> str:
     return "경력"
 
 
+HOPE_ROLE = re.compile(r"\s*\(\s*희망\s*직무[^)]*\)")
+
+
+def join_role_title(posting_title: str, role: str) -> str:
+    """공고명을 정리한 뒤 ' - 직무'를 붙인다. 이미 직무가 들어 있으면 그대로 둔다.
+    예) '상시인재Pool (희망직무: 필드엔지니어)' + '필드엔지니어' → '상시인재Pool - 필드엔지니어'"""
+    base = HOPE_ROLE.sub("", clean_title(posting_title or "")).strip(" -·,/")
+    role = re.sub(r"\s+", " ", str(role or "")).strip()
+    if not role:
+        return base
+    if not base or role in base:
+        return base or role
+    return f"{base} - {role}"
+
+
 def clean_title(title: str) -> str:
     t = re.sub(r"\s+", " ", (title or "")).strip()
     t = DECOR.sub(" ", t)

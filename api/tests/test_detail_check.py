@@ -45,7 +45,7 @@ def test_run_marks_relevance_and_splits_roles(client):
 
 def test_pool_title_renamed_only_for_single_role():
     from scripts.detail_check import pool_rename
-    assert pool_rename("상시인재Pool (희망직무: 필드엔지니어)", [{"title": "필드엔지니어"}]) == "필드엔지니어"
+    assert pool_rename("상시인재Pool (희망직무: 필드엔지니어)", [{"title": "필드엔지니어"}]) == "상시인재Pool - 필드엔지니어"
     assert pool_rename("상시인재Pool (희망직무: 필드엔지니어)", [{"title": "A"}, {"title": "B"}]) is None
     assert pool_rename("로봇 SW 개발자", [{"title": "로봇 제어 개발자"}]) is None
 

@@ -218,9 +218,10 @@ POOL_TITLE = re.compile(r"인재\s*pool|인재\s*풀|상시\s*인재", re.I)
 
 
 def pool_rename(title: str, roles: list[dict]) -> str | None:
-    """상시인재 Pool 공고(제목에 인재풀 표시)가 직무 1개로 확인되면 그 직무명. 아니면 None."""
+    """상시인재 Pool 공고(제목에 인재풀 표시)가 직무 1개로 확인되면 '공고명 - 직무'. 아니면 None."""
     if POOL_TITLE.search(title or "") and len(roles) == 1 and str(roles[0].get("title") or "").strip():
-        return str(roles[0]["title"]).strip()
+        from app.title_clean import join_role_title
+        return join_role_title(title, str(roles[0]["title"]))
     return None
 
 
