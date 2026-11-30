@@ -217,6 +217,14 @@ def ai_reader(model: str | None = None):
 POOL_TITLE = re.compile(r"인재\s*pool|인재\s*풀|상시\s*인재", re.I)
 
 
+def single_role_title(base: str, roles: list[dict]) -> str | None:
+    """직무가 하나로 확인되면 '공고명 - 직무'. 직무가 없거나 여러 개면 None."""
+    from app.title_clean import join_role_title
+    if len(roles) == 1 and str(roles[0].get("title") or "").strip():
+        return join_role_title(base, str(roles[0]["title"]))
+    return None
+
+
 def pool_rename(title: str, roles: list[dict]) -> str | None:
     """상시인재 Pool 공고(제목에 인재풀 표시)가 직무 1개로 확인되면 '공고명 - 직무'. 아니면 None."""
     if POOL_TITLE.search(title or "") and len(roles) == 1 and str(roles[0].get("title") or "").strip():
@@ -263,8 +271,9 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
             if req and not raw.get("요구"):
                 raw["요구"] = {**req, "근거": f"AI 상세 확인 {today.isoformat()} · 원문 일치 기술만"}
                 out["요구 기술 저장"] = out.get("요구 기술 저장", 0) + 1
-            new_title = pool_rename(j.title or "", roles)
-            if new_title and new_title != j.title:          # 상시인재 Pool → 확인된 직무명 (원래 제목은 보관)
+            base_name = raw.get("원래 공고명") or j.title or ""
+            new_title = single_role_title(base_name, roles)
+            if new_title and new_title != j.title:          # 직무가 하나면 '공고명 - 직무' (원래 공고명은 보관)
                 raw.setdefault("원래 공고명", j.title or "")
                 raw["공고명·담당 업무"] = new_title
                 row["공고명 변경"] = new_title

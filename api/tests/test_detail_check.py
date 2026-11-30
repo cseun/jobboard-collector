@@ -105,3 +105,9 @@ def test_welfare_mapped_to_representative_items():
     from scripts.detail_check import welfare_cats
     assert welfare_cats(["식사 및 간식 제공", "주 2회 통근 셔틀", "건강검진 지원", "출산휴가 및 육아휴직"]) == \
         ["식사 지원", "교통·통근 지원", "건강검진·의료", "휴가·휴직", "출산·육아 지원"]
+
+
+def test_single_role_title_is_posting_name_dash_role():
+    from scripts.detail_check import single_role_title
+    assert single_role_title("2026년 11월 테크윙 각 부문 채용", [{"title": "Vision SW"}]) == "2026년 11월 테크윙 각 부문 채용 - Vision SW"
+    assert single_role_title("Vision SW", [{"title": "A"}, {"title": "B"}]) is None
