@@ -23,7 +23,7 @@ PROMPT_B = (
 )
 
 
-B_MAX_TOKENS = 8192   # 직무가 여러 개인 긴 공고가 4096 토큰에서 잘려서 올림
+B_MAX_TOKENS = 16000   # 직무가 여럿인 긴 이미지 공고가 8192에서도 잘려서 올림 (모델 출력 한도 128K)
 
 
 def image_urls(raw: dict) -> list[str]:
