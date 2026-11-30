@@ -114,3 +114,16 @@ class DetailRowIn(BaseModel):
 class DetailImportIn(BaseModel):
     rows: list[DetailRowIn] = Field(min_length=1, max_length=200)
     apply: bool = False                                             # 기본은 미리보기(저장 안 함)
+
+
+class CheckRowIn(BaseModel):
+    """PC가 확인한 공고 한 건의 마감 상태."""
+    url: str = Field(min_length=10, max_length=500)
+    closed: bool = False                    # 사이트에서 마감됨
+    reason: str = Field(default="", max_length=200)
+    due: str = Field(default="", max_length=20)   # 사이트의 마감일 YYYY-MM-DD (없으면 빈칸)
+
+
+class CheckImportIn(BaseModel):
+    rows: list[CheckRowIn] = Field(min_length=1, max_length=400)
+    apply: bool = False

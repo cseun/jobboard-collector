@@ -9,7 +9,7 @@ from ..deps import require_admin
 from .. import gaps, reviews
 from ..dates import today_kst
 from ..models import CollectRun, DemoUser, InviteCode, Job, SharedData, User, utcnow
-from ..schemas import DetailImportIn, FillIn, InviteCreateIn, JobImportIn, ReviewImportIn
+from ..schemas import CheckImportIn, DetailImportIn, FillIn, InviteCreateIn, JobImportIn, ReviewImportIn
 from ..security import new_invite_code
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -211,3 +211,50 @@ def job_detail_import(body: DetailImportIn, admin: User = Depends(require_admin)
         db.rollback()
     out["건너뜀"] = out["건너뜀"][:50]
     return out
+
+
+@router.post("/job-check-import")
+def job_check_import(body: CheckImportIn, admin: User = Depends(require_admin), db: DBSession = Depends(get_db)):
+    """PC가 확인한 마감 상태를 반영한다. 기본은 미리보기. closed=true면 마감 처리, due가 있으면 마감일을 맞춘다."""
+    from scripts.sync_sheet import canon
+    from scripts.refresh_status import close
+    from datetime import date as _date
+    ref = today_kst()
+    by_key = {canon(j.source_key): j for j in db.scalars(select(Job))}
+    out = {"mode": "저장함" if body.apply else "미리보기(저장 안 함)", "받은 행": len(body.rows), "마감 처리": 0, "마감일 갱신": 0, "건너뜀": []}
+    for row in body.rows:
+        job = by_key.get(canon(row.url))
+        if job is None:
+            out["건너뜀"].append(f"{row.url}: 보드에 없는 공고")
+            continue
+        if row.closed and not str(job.status or "").startswith("마감"):
+            if body.apply:
+                close(job, row.reason or "PC 확인: 사이트에서 마감", ref)
+            out["마감 처리"] += 1
+        elif row.due and not row.closed:
+            try:
+                d = _date.fromisoformat(row.due)
+            except ValueError:
+                out["건너뜀"].append(f"{row.url}: 마감일 형식 오류")
+                continue
+            if job.deadline_date != d:
+                if body.apply:
+                    raw = dict(job.raw or {})
+                    raw["마감(KST)"] = f"{d.month}/{d.day}"
+                    job.raw, job.deadline_date, job.deadline_text = raw, d, f"{d.month}/{d.day}"
+                out["마감일 갱신"] += 1
+    if body.apply:
+        db.commit()
+    else:
+        db.rollback()
+    out["건너뜀"] = out["건너뜀"][:50]
+    return out
+
+
+@router.get("/check-plan")
+def check_plan(source: str = Query(default="wanted"), admin: User = Depends(require_admin), db: DBSession = Depends(get_db)):
+    """PC가 마감 여부를 확인할 접수 중 공고 목록(원문 URL)."""
+    from scripts.sync_sheet import canon
+    prefix = source + ":"
+    urls = [j.source_key for j in db.scalars(select(Job)) if canon(j.source_key).startswith(prefix) and gaps.is_active(j)]
+    return {"source": source, "day": today_kst().isoformat(), "count": len(urls), "urls": sorted(urls)}
