@@ -53,6 +53,8 @@ def _tag(raw: str) -> str:
 def clean_title(title: str) -> str:
     t = re.sub(r"\s+", " ", (title or "")).strip()
     t = DECOR.sub(" ", t)
+    if ";" in t and t.split(";")[0].strip():      # '직무명; 담당 업무 설명…' 형태면 앞부분(직무명)만
+        t = t.split(";")[0].strip()
     prev = None
     while prev != t:                      # '합니다.'처럼 여러 번 겹쳐도 한 번에 떼기
         prev = t

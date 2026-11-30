@@ -179,3 +179,9 @@ def test_judge_returns_ai_title_when_valid():
     res = tj.judge(items, "k", ask=ask)
     assert res["result"][0]["t"] == "로봇 SW 개발자 (신입/경력)" and res["result"][0]["t_src"] == "ai"
     assert res["result"][1]["t"] == "영업 대리" and res["result"][1]["t_src"] == "rule"
+
+
+def test_fix_title_normalizes_spacing_and_semicolon():
+    from scripts.title_judge import fix_title
+    assert fix_title("산업용 로봇 자동화 시스템 엔 지니어 (신입/경력)", "산업용 로봇 자동화 시스템 엔지니어")[0] == "산업용 로봇 자동화 시스템 엔지니어 (신입/경력)"
+    assert fix_title("임베디드 C++  개발자; 설명 길게", "임베디드 C++ 개발자")[0] == "임베디드 C++ 개발자"

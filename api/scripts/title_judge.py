@@ -128,8 +128,12 @@ def valid_title(t: str, orig: str) -> bool:
 def fix_title(t: str, orig: str) -> tuple[str, str]:
     """(제목, 출처). AI 제목이 검증을 통과하면 'ai', 아니면 규칙 결과 'rule'."""
     from app.title_clean import clean_title
+    t = re.sub(r"\s+", " ", str(t or "")).strip()
+    if ";" in t:
+        t = t.split(";")[0].strip()
+    t = t.replace("엔 지니어", "엔지니어")
     if valid_title(t, orig):
-        return str(t).strip(), "ai"
+        return t, "ai"
     return clean_title(orig or ""), "rule"
 
 

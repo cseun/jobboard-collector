@@ -36,3 +36,7 @@ def test_idempotent():
     for s in samples:
         once = clean_title(s)
         assert clean_title(once) == once
+
+
+def test_semicolon_keeps_only_title_part():
+    assert clean_title("임베디드 SW 개발자; 센서 모듈 펌웨어, MCU 센서 제어") == "임베디드 SW 개발자"

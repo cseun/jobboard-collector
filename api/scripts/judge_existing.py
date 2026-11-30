@@ -48,9 +48,11 @@ def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str |
         if res.get("실패 이유"):
             out["실패 이유"] = res["실패 이유"]
         cnt = {"○": 0, "△": 0, "필": 0, "×": 0}
-        xs, ts, fs, tt = [], [], [], []
+        xs, ts, fs, tt, verdict_changed = [], [], [], [], []
         for j, r in zip(jobs, res["result"]):
             cnt[r["v"]] += 1
+            if (j.raw or {}).get("관련도") and (j.raw or {}).get("관련도") != r["v"] and r["w"] != "판정 안 함":
+                verdict_changed.append(f"[{j.id}] {j.title or ''}  {(j.raw or {}).get('관련도')} → {r['v']}")
             if r.get("t") and r["t"] != (j.title or ""):
                 tt.append(f"[{j.id}] {j.title or ''}  →  {r['t']}  ({r.get('t_src')})")
             line = f"[{j.id}] {j.company} | {(j.title or '')[:60]} ({r['w']})"
@@ -76,6 +78,7 @@ def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str |
         if rechecked:
             out["× 재확인"] = rechecked
         out[f"제목 바뀔 공고 {len(tt)}건(최대 {SHOW})"] = tt[:SHOW]
+        out[f"관련도가 기존과 달라지는 공고 {len(verdict_changed)}건(최대 {SHOW})"] = verdict_changed[:SHOW]
         out.update({"○": cnt["○"], "△": cnt["△"], "필(필드엔지니어)": cnt["필"], "×": cnt["×"], f"× 목록(최대 {SHOW})": xs[:SHOW], f"△ 목록(최대 {SHOW})": ts[:SHOW], f"필 목록(최대 {SHOW})": fs[:SHOW]})
         return out
 
