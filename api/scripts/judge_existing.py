@@ -23,7 +23,7 @@ from scripts.collect import _ai_key
 SHOW = 80
 
 
-def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str | None = None, model: str = tj.JUDGE_MODEL, ask=None, recheck: str | None = None, recheck_ask=None) -> dict:
+def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str | None = None, model: str = tj.JUDGE_MODEL, ask=None, recheck: str | None = None, recheck_ask=None, titles_only: bool = False) -> dict:
     init_db()
     with SessionLocal() as db:
         jobs = [j for j in db.execute(select(Job).order_by(Job.id)).scalars() if redo or not (j.raw or {}).get("관련도")][:max_n]
@@ -63,15 +63,17 @@ def run(apply: bool = False, max_n: int = 4000, redo: bool = False, email: str |
             elif r["v"] == "필":
                 fs.append(line)
             if apply and r["w"] != "판정 안 함":            # 판정 실패(안 함)는 기록하지 않아 다음에 다시 시도
-                raw = tj.tag_relevance(dict(j.raw or {}), r["v"])
-                if r.get("t") and r["t"] != (j.title or ""):     # 판정과 함께 정리된 공고명(원래 제목은 보관)
+                raw = dict(j.raw or {})
+                if not titles_only:                          # 제목만 저장 모드에서는 관련도·이유를 건드리지 않는다
+                    raw = tj.tag_relevance(raw, r["v"])
+                    if r["v"] != "○":
+                        raw["관련도 이유"] = r["w"]
+                    else:
+                        raw.pop("관련도 이유", None)
+                if r.get("t") and r["t"] != (j.title or ""):     # 정리된 공고명(원래 제목은 보관)
                     raw.setdefault("원래 공고명", j.title or "")
                     raw["공고명·담당 업무"] = r["t"]
                     j.title = r["t"]
-                if r["v"] != "○":
-                    raw["관련도 이유"] = r["w"]
-                else:
-                    raw.pop("관련도 이유", None)
                 j.raw = raw
         if apply:
             db.commit()
@@ -91,8 +93,9 @@ def main(argv=None) -> int:
     ap.add_argument("--email")
     ap.add_argument("--judge-model", default=tj.JUDGE_MODEL)
     ap.add_argument("--recheck", nargs="?", const="claude-sonnet-5-5", help="×로 나온 것만 이 모델(기본 claude-sonnet-5-5)이 한 번 더 확인")
+    ap.add_argument("--titles-only", action="store_true", help="제목만 저장. ○/△/× 판정과 관련도는 바꾸지 않음(권장)")
     a = ap.parse_args(argv)
-    print(json.dumps(run(a.apply, a.max, a.redo, a.email, a.judge_model, recheck=a.recheck), ensure_ascii=False, indent=2))
+    print(json.dumps(run(a.apply, a.max, a.redo, a.email, a.judge_model, recheck=a.recheck, titles_only=a.titles_only), ensure_ascii=False, indent=2))
     return 0
 
 

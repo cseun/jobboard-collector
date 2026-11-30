@@ -117,11 +117,21 @@ def valid_title(t: str, orig: str) -> bool:
     if re.search(r"[()\[\]]", core):
         return False
     base = clean_title(orig or "").lower()
-    for tok in re.findall(r"[0-9A-Za-z가-힣&+#.]+", core):
+    base_nospace = re.sub(r"\s+", "", orig or "").lower()
+    toks = re.findall(r"[0-9A-Za-z가-힣&+#.]+", core)
+    for tok in toks:
         low = tok.lower()
         if low in TITLE_NEW_TERMS or low in base:
             continue
         return False
+    base_sp = re.sub(r"\s+", " ", orig or "").lower()
+    for a, b in zip(toks, toks[1:]):          # 원문에 없는 띄어쓰기로 한 단어를 쪼갠 경우만 거부 ('자 율주행')
+        if (a + b).lower() in base_nospace and f"{a} {b}".lower() not in base_sp:
+            return False
+    if m:                                     # 연차 표기는 원문에 있는 숫자·표기와 같아야 함
+        yrs = re.search(r"경력\s*(\d+)\s*년", m.group(1))
+        if yrs and f"경력{yrs.group(1)}년" not in re.sub(r"[\s()]", "", orig or ""):
+            return False
     return True
 
 

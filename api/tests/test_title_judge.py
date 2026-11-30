@@ -185,3 +185,10 @@ def test_fix_title_normalizes_spacing_and_semicolon():
     from scripts.title_judge import fix_title
     assert fix_title("산업용 로봇 자동화 시스템 엔 지니어 (신입/경력)", "산업용 로봇 자동화 시스템 엔지니어")[0] == "산업용 로봇 자동화 시스템 엔지니어 (신입/경력)"
     assert fix_title("임베디드 C++  개발자; 설명 길게", "임베디드 C++ 개발자")[0] == "임베디드 C++ 개발자"
+
+
+def test_valid_title_rejects_split_words_and_unsupported_years():
+    from scripts.title_judge import valid_title
+    assert not valid_title("자 율주행 연구원", "자율주행 연구원")
+    assert not valid_title("UAV 엔지니어 (경력 3년 이상)", "항공/로보틱스 엔지니어(UAV 3~6년)")
+    assert valid_title("데이터 AI 엔지니어 (경력 3년 이상)", "데이터·AI 엔지니어 경력(3년 이상)")
