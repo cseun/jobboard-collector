@@ -30,6 +30,17 @@ def get_db():
         db.close()
 
 
+def _migrate_job_numbers(conn) -> None:
+    """기존 공고에 job_no를 id 순서대로 한 번 붙이고, 이후 새 공고도 자동으로 번호를 받게 합니다(Postgres)."""
+    conn.execute(text("CREATE SEQUENCE IF NOT EXISTS jobs_job_no_seq"))
+    conn.execute(text("ALTER TABLE jobs ALTER COLUMN job_no SET DEFAULT nextval('jobs_job_no_seq')"))
+    conn.execute(text(
+        "UPDATE jobs SET job_no = sub.n FROM (SELECT id, nextval('jobs_job_no_seq') AS n FROM jobs WHERE job_no IS NULL ORDER BY id) sub "
+        "WHERE jobs.id = sub.id"))
+    conn.execute(text('DROP INDEX IF EXISTS "ix_jobs_job_no"'))
+    conn.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS "ix_jobs_job_no" ON "jobs" ("job_no")'))
+
+
 def init_db() -> None:
     """표를 만들고, 이미 있는 표에 새로 생긴 칸(비어도 되는 칸)을 덧붙입니다. 여러 번 불러도 안전합니다.
     (create_all은 새 표만 만들고 기존 표에 칸을 추가하지 않기 때문에 필요합니다.)"""
@@ -47,3 +58,5 @@ def init_db() -> None:
                 conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
                 if col.index:
                     conn.execute(text(f'CREATE INDEX IF NOT EXISTS "ix_{table.name}_{col.name}" ON "{table.name}" ("{col.name}")'))
+        if engine.dialect.name == "postgresql" and insp.has_table("jobs"):
+            _migrate_job_numbers(conn)

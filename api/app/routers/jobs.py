@@ -57,7 +57,7 @@ def list_jobs(
 @router.get("/jobs/{job_id}")
 def get_job(job_id: int, db: DBSession = Depends(get_db)):
     j = db.get(Job, job_id)
-    if j is None:
+    if j is None or j.deleted_at is not None:
         raise HTTPException(404, "공고를 찾을 수 없습니다.")
     return {**_summary(j), "raw": j.raw}
 
@@ -65,7 +65,10 @@ def get_job(job_id: int, db: DBSession = Depends(get_db)):
 @router.get("/board-data")
 def board_data(user: User = Depends(get_current_user), db: DBSession = Depends(get_db)):
     """기존 보드의 `const DATA = {...}`와 같은 모양으로 돌려줍니다(2단계에서 보드가 이걸 불러옴)."""
-    jobs = [r.raw for r in db.execute(select(Job).order_by(Job.id)).scalars() if _visible(r)]
+    jobs = []
+    for r in db.execute(select(Job).order_by(Job.id)).scalars():
+        if _visible(r):
+            jobs.append({**(r.raw or {}), "공고 번호": r.job_no})   # 보드의 검색·주소 복사에 쓰는 고정 번호
     out = {"jobs": jobs}
     for row in db.execute(select(SharedData)).scalars().all():
         if row.key.startswith("admin:"):

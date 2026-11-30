@@ -75,10 +75,10 @@ def validate(payload: dict) -> tuple[str, list[dict], list[str]]:
 
 def import_roles(db, payload: dict, apply: bool = False) -> dict:
     parent_key, roles, excluded = validate(payload)
-    parent = next((j for j in db.execute(select(Job)).scalars() if ss.canon(j.source_key) == ss.canon(parent_key)), None)
+    parent = next((j for j in db.execute(select(Job).execution_options(include_deleted=True)).scalars() if ss.canon(j.source_key) == ss.canon(parent_key)), None)
     if parent is None:
         raise ValueError(f"원본 공고가 DB에 없습니다: {parent_key}")
-    existing = {j.source_key: j for j in db.execute(select(Job)).scalars()}
+    existing = {j.source_key: j for j in db.execute(select(Job).execution_options(include_deleted=True)).scalars()}
     planned = []
     for role in roles:
         title = role["title"]

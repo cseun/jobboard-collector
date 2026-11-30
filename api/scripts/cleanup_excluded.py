@@ -79,7 +79,9 @@ def run(apply: bool = False, words: list[str] | None = None, include_all: bool =
             by_word[k] = by_word.get(k, 0) + 1
         sample = [f"{w} | {j.company} | {j.title}" + (f" | {j.source_key}" if full else "") for j, w in (hits if full else hits[:SHOW])]
         if apply and hits:
-            db.execute(delete(Job).where(Job.id.in_([j.id for j, _ in hits])))
+            from sqlalchemy import update
+            from app.models import utcnow
+            db.execute(update(Job).where(Job.id.in_([j.id for j, _ in hits])).values(deleted_at=utcnow()))
             db.commit()
     return {"mode": "지움" if apply else "미리보기(저장 안 함)", "제외 단어": words, "지울 공고": len(hits), "이유별": by_word,
             "내 데이터에 쓰여서 남김": [f"{w} | {j.company} | {j.title}" for j, w in protected],

@@ -304,7 +304,7 @@ def run(src: str, apply: bool = False, today: date | None = None) -> dict:
     rows, missing = parse_rows(read_source(src))
     init_db()
     with SessionLocal() as db:
-        p = plan(rows, list(db.execute(select(Job)).scalars()), ref)
+        p = plan(rows, list(db.execute(select(Job).execution_options(include_deleted=True)).scalars()), ref)
         if apply:
             apply_plan(db, p)
             db.commit()

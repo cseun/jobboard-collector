@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Sequence, String, Text, event
+from sqlalchemy.orm import Mapped, Session as OrmSession, mapped_column, with_loader_criteria
 
 from .db import Base, JSONType
 
@@ -58,7 +58,19 @@ class Job(Base):
     posted_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)  # 공고가 사이트에 등록된 날
     first_seen: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)  # 보드가 처음 수집한 날
     raw: Mapped[dict] = mapped_column(JSONType)
+    # 보드·API에 보이는 고정 번호. 한 번 붙으면 바뀌지 않고 재사용하지 않습니다(재수집해도 같은 번호를 가리키지 않음: 새 공고는 새 번호).
+    job_no: Mapped[int | None] = mapped_column(Integer, Sequence("jobs_job_no_seq"), unique=True, index=True, nullable=True)
+    # 삭제 표시. 값이 있으면 삭제된 공고로 보고 보드·조회에서 숨깁니다(행은 남김).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+@event.listens_for(OrmSession, "do_orm_execute")
+def _hide_deleted_jobs(state):
+    """조회에서 삭제된 공고를 기본으로 뺀다. 중복 확인처럼 삭제분까지 봐야 하는 곳은 include_deleted=True를 씁니다."""
+    if state.is_select and not state.execution_options.get("include_deleted", False):
+        state.statement = state.statement.options(
+            with_loader_criteria(Job, lambda cls: cls.deleted_at.is_(None), include_aliases=True))
 
 
 class SharedData(Base):

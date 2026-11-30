@@ -58,7 +58,8 @@ def main(argv=None) -> int:
         if not a.apply:
             print("→ 실행하려면 --apply (먼저 백업)")
             return 0
-        db.query(Job).filter(Job.id.in_([j.id for j in drop])).delete(synchronize_session=False)
+        from app.models import utcnow
+        db.query(Job).filter(Job.id.in_([j.id for j in drop])).update({Job.deleted_at: utcnow()}, synchronize_session=False)
         db.commit()
         print(f"삭제 완료: {len(drop)}건, 남은 공고 {db.query(Job).count()}건")
     return 0

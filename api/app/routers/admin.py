@@ -182,7 +182,7 @@ def job_detail_import(body: DetailImportIn, admin: User = Depends(require_admin)
     from scripts.sync_sheet import canon
     from .. import detail_import as di
     ref = today_kst()
-    by_key = {canon(j.source_key): j for j in db.scalars(select(Job))}
+    by_key = {canon(j.source_key): j for j in db.scalars(select(Job).execution_options(include_deleted=True))}
     out = {"mode": "저장함" if body.apply else "미리보기(저장 안 함)", "받은 행": len(body.rows),
            "새 공고": 0, "기존 공고 보강": 0, "채운 칸": {}, "건너뜀": []}
     for row in body.rows:
@@ -220,7 +220,7 @@ def job_check_import(body: CheckImportIn, admin: User = Depends(require_admin), 
     from scripts.refresh_status import close
     from datetime import date as _date
     ref = today_kst()
-    by_key = {canon(j.source_key): j for j in db.scalars(select(Job))}
+    by_key = {canon(j.source_key): j for j in db.scalars(select(Job).execution_options(include_deleted=True))}
     out = {"mode": "저장함" if body.apply else "미리보기(저장 안 함)", "받은 행": len(body.rows), "마감 처리": 0, "마감일 갱신": 0, "건너뜀": []}
     for row in body.rows:
         job = by_key.get(canon(row.url))

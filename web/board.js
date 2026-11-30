@@ -11,8 +11,8 @@ function md(s) {
 const plain = s => String(s ?? '').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 const normQ = s => String(s ?? '').trim().replace(/\s+/g, ' ');
 const jobIdOf = u => { const m = String(u ?? '').match(/(?:rec_idx=|\/wd\/|GI_Read\/)(\d+)/); return m ? m[1] : ''; };
-const jobCopyBtn = j => { const id = linksOf(j.r['원문 URL']).map(l => jobIdOf(l.u)).find(Boolean); return id ? `<button type="button" class="link-btn job-copy" data-jid="${esc(id)}" title="공고 주소 복사" aria-label="공고 주소 복사"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>` : ''; };
-const jobIdQuery = s => { const q = normQ(s); if (/^\d{5,}$/.test(q)) return q; const m = q.match(/rec_idx=(\d+)|\/wd\/(\d+)|GI_Read\/(\d+)/); return m ? (m[1] || m[2] || m[3]) : ''; };
+const jobCopyBtn = j => { const id = j.r['공고 번호'] ?? linksOf(j.r['원문 URL']).map(l => jobIdOf(l.u)).find(Boolean); return id != null && id !== '' ? `<button type="button" class="link-btn job-copy" data-jid="${esc(id)}" title="공고 주소 복사" aria-label="공고 주소 복사"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>` : ''; };
+const jobIdQuery = s => { const q = normQ(s); if (/^\d+$/.test(q)) return q; const m = q.match(/job=(\d+)|rec_idx=(\d+)|\/wd\/(\d+)|GI_Read\/(\d+)/); return m ? (m[1] || m[2] || m[3] || m[4]) : ''; };
 const linksOf = s => [...String(s ?? '').matchAll(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g)].map(m => ({ t: m[1], u: m[2] }))
   .concat([...String(s ?? '').replace(/\[[^\]]+\]\([^)]*\)/g, '').matchAll(/https?:\/\/[^\s)|]+/g)].map(m => ({ t: '원문', u: m[0] })));
 const POOL_ON = false; // 공유 빌드에서만 true — 기여자 공용 공고 저장소
@@ -306,7 +306,7 @@ function vDomestic() {
   };
   const dueOk = j => !state.due || (state.due === '7' ? (j.dd !== null && j.dd >= 0 && j.dd <= 7) : j.dd === +state.due.slice(1));
   const nHid = visibleJobs.filter(isHid).length;
-  const base = visibleJobs.filter(j => (HID_SHOW ? isHid(j) : !isHid(j)) && dueOk(j) && (!state.high || j.fit === 'high') && (!state.region || j.region === state.region) && (!state.area || j.area === state.area) && (!jid || linksOf(j.r['원문 URL']).some(l => jobIdOf(l.u) === jid)) && (!q || JSON.stringify(j.r).toLowerCase().includes(q)));
+  const base = visibleJobs.filter(j => (HID_SHOW ? isHid(j) : !isHid(j)) && dueOk(j) && (!state.high || j.fit === 'high') && (!state.region || j.region === state.region) && (!state.area || j.area === state.area) && (!jid || String(j.r['공고 번호']) === jid || linksOf(j.r['원문 URL']).some(l => jobIdOf(l.u) === jid)) && (!q || JSON.stringify(j.r).toLowerCase().includes(q)));
   const catN = {}, roleN = {}; base.filter(j => selHas(rolesOf(j), state.role)).forEach(j => catsOf(j).forEach(c => catN[c] = (catN[c] || 0) + 1)); base.filter(j => selHas(catsOf(j), state.cat)).forEach(j => rolesOf(j).forEach(c => roleN[c] = (roleN[c] || 0) + 1));
   const cats = (DATA.catOrder || []).concat(['미분류']).filter(c => catN[c] || selOn(state.cat, c)), roles = (DATA.roleOrder || []).filter(c => c !== '필드엔지니어').concat(['필드엔지니어', '미분류']).filter(c => roleN[c] || selOn(state.role, c));
   const EDU = { no4: ['🎓 대졸·석사 요건 제외', e => !/4년제 요건|^(석사|박사) 요건/.test(e)], jc: ['🎓 초대졸 지원 가능 확인만', e => /초대졸|고졸|무관/.test(e)], free: ['🎓 학력 무관만', e => /무관|고졸/.test(e)] };

@@ -410,7 +410,7 @@ def crawl(keywords: list[str], known: set[str], fetch, ref: date, stop_known=STO
 
 
 def known_keys(db) -> set[str]:
-    return {ss.canon(j.source_key) for j in db.execute(select(Job)).scalars()}
+    return {ss.canon(j.source_key) for j in db.execute(select(Job).execution_options(include_deleted=True)).scalars()}
 
 
 # ───────────────────────── 제목 판정(AI가 × 로 거른 공고 기억) ─────────────────────────
@@ -870,7 +870,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             new, rows = [p for p, _ in approved], [d for _, d in approved]
             out["품질 검증"] = {"저장 후보": len(new), "제외": dict(rejected)}
         save_drop(db, {**jdrops, **senior_drops}, ref)
-        plan = ss.plan([{k: v for k, v in d.items() if not k.startswith("_")} for d in rows], list(db.execute(select(Job)).scalars()), ref)
+        plan = ss.plan([{k: v for k, v in d.items() if not k.startswith("_")} for d in rows], list(db.execute(select(Job).execution_options(include_deleted=True)).scalars()), ref)
         extras = {ss.canon(d["url"]): d for d in rows}
         for key_, raw in plan["new"]:
             d = extras.get(ss.canon(key_), {})
@@ -998,7 +998,7 @@ def import_listing(source: str, pages: list[dict], apply: bool = False, email: s
     if apply:
         rows = [to_sheet_row(p, ref) for p in new]
         with SessionLocal() as db:
-            plan = ss.plan(rows, list(db.execute(select(Job)).scalars()), ref)
+            plan = ss.plan(rows, list(db.execute(select(Job).execution_options(include_deleted=True)).scalars()), ref)
             rel = {ss.canon(d["url"]): ("△" if pkey(p) in senior_keys else jrel.get(pkey(p), "")) for p, d in zip(new, rows)}
             snr = {ss.canon(d["url"]) for p, d in zip(new, rows) if pkey(p) in senior_keys}
             for key_, raw in plan["new"]:

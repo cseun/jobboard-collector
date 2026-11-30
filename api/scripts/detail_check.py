@@ -174,7 +174,8 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
             out["직무 나눔"] += 1
             row["저장 대상 직무"] = [s["title"] for s in res.get("selected", [])]
             if apply and POOL_TITLE.search(j.title or "") and not is_referenced(j, user_data):
-                db.delete(j)                              # 상시인재 Pool 원본은 직무 공고로 나눈 뒤 제거(내 데이터가 참조하면 남김)
+                from app.models import utcnow
+                j.deleted_at = utcnow()                   # 상시인재 Pool 원본은 직무 공고로 나눈 뒤 삭제 표시(내 데이터가 참조하면 남김)
                 db.commit()
                 out["Pool 원본 삭제"] += 1
                 row["Pool 원본"] = "삭제"
