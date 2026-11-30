@@ -105,7 +105,7 @@ def tag_relevance(raw: dict, v: str) -> dict:
 TITLE_TAG_OK = re.compile(r" \((신입/경력|신입|경력|인턴|경력 \d+년 (?:이상|이하))\)$")
 TITLE_NEW_TERMS = {"sw", "hw", "ai", "ml", "llm", "rag", "ax", "qa", "plc", "mes", "ros", "amr", "fae", "cs", "r&d"}
 TECH_TERMS = ["c++", "c#", "c/c++", "python", "ros2", "ros", "opencv", "plc", "mfc", ".net", "java", "linux", "unity", "tensorflow", "pytorch", "cuda", "stm32", "esp32", "rtos", "matlab"]
-TITLE_BAD = re.compile(r"채용|모집|구인|합니다|입니다|습니다|해요")
+TITLE_BAD = re.compile(r"채용|모집|구인|재공고|재모집|합니다|입니다|습니다|해요")
 
 
 def valid_title(t: str, orig: str) -> bool:

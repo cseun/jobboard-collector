@@ -40,3 +40,8 @@ def test_idempotent():
 
 def test_semicolon_keeps_only_title_part():
     assert clean_title("임베디드 SW 개발자; 센서 모듈 펌웨어, MCU 센서 제어") == "임베디드 SW 개발자"
+
+
+def test_drops_reposting_marker():
+    assert clean_title("로봇 개발자 재공고") == "로봇 개발자"
+    assert clean_title("머신비전 SW 개발자(신입·과장급) 재공고") == "머신비전 SW 개발자 (신입)"

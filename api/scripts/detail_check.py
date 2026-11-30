@@ -91,6 +91,16 @@ def ai_reader(model: str | None = None):
     return read
 
 
+POOL_TITLE = re.compile(r"인재\s*pool|인재\s*풀|상시\s*인재", re.I)
+
+
+def pool_rename(title: str, roles: list[dict]) -> str | None:
+    """상시인재 Pool 공고(제목에 인재풀 표시)가 직무 1개로 확인되면 그 직무명. 아니면 None."""
+    if POOL_TITLE.search(title or "") and len(roles) == 1 and str(roles[0].get("title") or "").strip():
+        return str(roles[0]["title"]).strip()
+    return None
+
+
 def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
     from sqlalchemy import select
     from app.alerts import add_alert
@@ -122,6 +132,12 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
                 tag_relevance(raw, v)
                 raw["관련도 이유"] = f"상세 확인: 대상 {data.get('대상')} · 신입·팀원 {data.get('신입또는팀원')}"
             raw.pop("직급 확인", None)
+            new_title = pool_rename(j.title or "", roles)
+            if new_title and new_title != j.title:          # 상시인재 Pool → 확인된 직무명 (원래 제목은 보관)
+                raw.setdefault("원래 공고명", j.title or "")
+                raw["공고명·담당 업무"] = new_title
+                row["공고명 변경"] = new_title
+                j.title = new_title
             raw[MARK] = today.isoformat()
             j.raw = raw
             db.commit()

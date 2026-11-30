@@ -53,6 +53,7 @@ def _tag(raw: str) -> str:
 def clean_title(title: str) -> str:
     t = re.sub(r"\s+", " ", (title or "")).strip()
     t = DECOR.sub(" ", t)
+    t = re.sub(r"\s*재(?:공고|모집)\s*", " ", t)          # 재공고·재모집은 공고 재게시 표시라 뺀다
     if ";" in t and t.split(";")[0].strip():      # '직무명; 담당 업무 설명…' 형태면 앞부분(직무명)만
         t = t.split(";")[0].strip()
     prev = None
