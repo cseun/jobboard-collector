@@ -15,8 +15,25 @@ import re
 RELEVANT = re.compile(r"제조|장비|SW|S/W|소프트웨어|로봇|자동화|검사|비전|영상|반도체|디스플레이|전자|전기|기계|AI|인공지능|데이터|시스템|솔루션|개발|연구|IT|정보|통신|네트워크|센서|모터|제어|계측|시험|측정|부품|설비|공정|임베디드|소재|엔지니어링", re.I)
 
 
+def split_items(text: str) -> list[str]:
+    """쉼표로 나누되 괄호 안의 쉼표는 나누지 않는다('의약품(램시마,트룩시마) 연구' 한 항목)."""
+    out, cur, depth = [], "", 0
+    for ch in text or "":
+        if ch in "([（":
+            depth += 1
+        elif ch in ")]）" and depth:
+            depth -= 1
+        if ch in ",，" and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur.strip())
+    return [x for x in out if x]
+
+
 def filter_business(text: str, title: str, body: str) -> str:
-    items = [x.strip() for x in re.split(r"[,，]", text or "") if x.strip()]
+    items = split_items(text)
     if len(items) < 2:
         return text
     hay = f"{title or ''} {body or ''}".lower()
