@@ -1,7 +1,10 @@
 """회사명을 시트 「채용공고」 탭의 기업명으로 통일한다. (기본: 미리보기)
 
-    python -m scripts.unify_company_names 채용공고.csv            # 미리보기
-    python -m scripts.unify_company_names 채용공고.csv --apply    # 저장
+    python -m scripts.unify_company_names 채용공고.csv            # 시트 기준 미리보기
+    python -m scripts.unify_company_names 채용공고.csv --apply    # 시트 기준 저장
+    python -m scripts.unify_company_names --apply                 # 시트 없이 DB 기준 저장(매일 자동 실행용)
+
+시트가 없으면 DB에서 같은 회사의 이름 중 가장 많이 쓰인 것을 대표로 쓴다.
 
 - 같은 회사인지는 법인 표기('(주)', '㈜', '주식회사')와 공백·괄호·가운뎃점·하이픈을 뺀 이름으로 판단한다.
 - 시트에 같은 회사가 여러 이름으로 있으면 건너뛰고 목록에 보여 준다(사람이 정해야 함).
@@ -25,6 +28,14 @@ def sheet_names(csv_path: str) -> dict[str, Counter]:
             n = (row.get("기업명") or "").strip()
             if n:
                 names[company_key(n)][n] += 1
+    return names
+
+
+def db_names(jobs) -> dict[str, Counter]:
+    names = defaultdict(Counter)
+    for j in jobs:
+        if (j.company or "").strip():
+            names[company_key(j.company)][j.company.strip()] += 1
     return names
 
 
@@ -56,19 +67,19 @@ def main(argv=None) -> int:
     from app.db import SessionLocal
     from app.models import Job
     ap = argparse.ArgumentParser(description="회사명을 시트 기업명으로 통일(기본: 미리보기)")
-    ap.add_argument("csv")
+    ap.add_argument("csv", nargs="?", default=None)
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv)
-    names = sheet_names(a.csv)
     with SessionLocal() as db:
         jobs = list(db.query(Job).all())
+        names = sheet_names(a.csv) if a.csv else db_names(jobs)
         changes, ambiguous = plan(jobs, names)
         pairs = sorted({(old, new) for _, old, new in changes})
         print(f"바꿀 공고 {len(changes)}건, 회사 이름 {len(pairs)}가지")
         for old, new in pairs:
             print(f"  {old}  →  {new}")
         if ambiguous:
-            print("시트 표기가 갈린 회사(대표 이름 = 시트에서 가장 많이 쓰인 것):")
+            print("표기가 갈린 회사(대표 이름 = 가장 많이 쓰인 것):")
             for chosen, counts in ambiguous:
                 print(f"  → {chosen}   {counts}")
         if not a.apply:

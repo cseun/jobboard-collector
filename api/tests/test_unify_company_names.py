@@ -1,6 +1,6 @@
 import types
 
-from scripts.unify_company_names import company_key, plan
+from scripts.unify_company_names import company_key, pick_name, plan
 
 
 def job(company):
@@ -26,3 +26,10 @@ def test_most_common_wins_over_legal_prefix():
     from scripts.unify_company_names import pick_name
     assert pick_name(Counter({"율시스템㈜": 3, "율시스템": 1})) == "율시스템㈜"
     assert pick_name(Counter({"로보티즈": 2, "(주)로보티즈": 1})) == "로보티즈"
+
+
+def test_db_names_counts_spellings_for_daily_run():
+    from scripts.unify_company_names import db_names
+    jobs = [job("(주)로보티즈"), job("로보티즈"), job("로보티즈")]
+    names = db_names(jobs)
+    assert pick_name(names[company_key("로보티즈")]) == "로보티즈"
