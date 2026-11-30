@@ -33,11 +33,13 @@ def build_prompt(common: bool = True) -> str:
               "대상이 하나도 없으면 직무를 빈 배열로 두세요.\n")
     shape_common = '{"공통": {"근무지": "", "전형 절차": "", "복지": []}, '
     shape_roles = ('"직무": [{"직무명": "", "근무 위치": "", "신입·경력": "", "학력 요건": "", '
-                   '"담당 업무": [], "필수": [], "우대": []}]}')
+                   '"담당 업무": [], "필수": [], "우대": [], "신입또는팀원": "예/아니오/모름"}]}')
+    rules = ("연차·직급 규칙: 신입, 신입·경력, 경력무관 → 예 / 「경력」만 있고 연차 없음 → 팀원급 예 / "
+             "경력 N년(N≤5) → 예, 6년 이상 → 아니오 / 팀장·책임·수석·리드만 → 아니오 / 표기가 전혀 없으면 모름. ")
     if common:
-        return head + COMMON_TEXT + "\n" + target + shape_common + shape_roles + \
+        return head + COMMON_TEXT + "\n" + target + rules + "\n" + shape_common + shape_roles + \
             "\n규칙: 보이지 않는 항목은 빈 문자열이나 빈 배열로 두세요. 추측하거나 요약하지 마세요. 목록 항목은 글자를 그대로 옮기세요."
-    return head + target + "{" + shape_roles + \
+    return head + target + rules + "\n{" + shape_roles + \
         "\n규칙: 보이지 않는 항목은 빈 문자열이나 빈 배열로 두세요. 추측하거나 요약하지 마세요. 목록 항목은 글자를 그대로 옮기세요."
 
 
@@ -51,7 +53,7 @@ def normalize(data: dict, common: bool) -> list[dict]:
         if not isinstance(r, dict):
             continue
         title = str(r.get("직무명") or "").strip()
-        if not title:
+        if not title or r.get("신입또는팀원") == "아니오":
             continue
         role = {"title": title,
                 "location": str(r.get("근무 위치") or shared.get("근무지") or "").strip(),

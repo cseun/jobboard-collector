@@ -25,7 +25,7 @@ def test_candidates_pick_triangles_and_senior_titles():
             types.SimpleNamespace(title="팀장급 개발자", status="접수중", raw={"관련도": "○", "원문 본문": body}),
             types.SimpleNamespace(title="개발자", status="접수중", raw={"관련도": "○", "원문 본문": body}),
             types.SimpleNamespace(title="팀장", status="마감", raw={"관련도": "△", "원문 본문": body})]
-    assert len(dc.candidates(jobs, 10)) == 2
+    assert len(dc.candidates(jobs, 10)) == 3   # 제목과 무관하게 본문 있는 활성 공고 전부 (마감 제외)
 
 
 def test_run_marks_relevance_and_splits_roles(client):

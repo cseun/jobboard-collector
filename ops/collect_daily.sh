@@ -8,7 +8,7 @@
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="${COLLECT_LOG:-/var/log/jobboard-collect.log}"
-ARGS="${COLLECT_ARGS:---apply --details --ai-images 20 --no-senior-ai}"
+ARGS="${COLLECT_ARGS:---apply --details --no-senior-ai}"
 SOURCE="${COLLECT_SOURCE:-saramin,jobkorea}"
 EMAIL_OPT=""; [ -n "${COLLECT_EMAIL:-}" ] && EMAIL_OPT="--email ${COLLECT_EMAIL}"
 touch "$LOG" 2>/dev/null || LOG="$HOME/jobboard-collect.log"
@@ -47,12 +47,6 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     # 이미지 공고를 방식 B로 읽어 직무별로 나눔(검증 없음, 출력 잘리면 대시보드에 '확인 필요' 알림)
     echo "--- 이미지 공고 직무 분할(하루 최대 ${IMAGE_ROLES_MAX:-20}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.role_split --images --max "${IMAGE_ROLES_MAX:-20}" --apply
-  fi
-  if [ "${FILL_NEW_MAX:-100}" != "0" ]; then
-    # 방금 수집한 공고(최초 수집 = 오늘)의 빈칸을 먼저 채움. 수집 건수에 맞춰 상한을 넉넉히 둠
-    TODAY="$(TZ=Asia/Seoul date +%F)"
-    echo "--- 오늘 수집분 빈칸 채우기($TODAY 이후 수집, 최대 ${FILL_NEW_MAX:-100}건) ---"
-    timeout 3600 docker compose exec -T api python -m scripts.fill_gaps --apply --max "${FILL_NEW_MAX:-100}" --since "$TODAY" $EMAIL_OPT
   fi
   if [ "${FILL_MAX:-10}" != "0" ]; then
     echo "--- 빈칸 채우기(최대 ${FILL_MAX:-10}건) ---"

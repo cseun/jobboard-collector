@@ -70,8 +70,7 @@ def candidates(jobs, limit: int):
             continue
         if len(raw.get("원문 본문") or "") < MIN_BODY:
             continue
-        if raw.get("관련도") == "△" or TITLE_PAT.search(j.title or "") or "직급 확인" in raw:
-            out.append(j)
+        out.append(j)   # 제목 ○도 본문에서 직무 분할을 확인한다
     return out[:limit]
 
 
