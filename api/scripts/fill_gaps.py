@@ -49,12 +49,17 @@ PROMPT = (
 )
 
 
-def pick_targets(db, fields=FIELDS, ref: date | None = None, limit: int = MAX_PER_DAY) -> list[Job]:
+def pick_targets(db, fields=FIELDS, ref: date | None = None, limit: int = MAX_PER_DAY, since: date | None = None,
+                 only_ids: set[int] | None = None) -> list[Job]:
     """채울 공고: 접수 중 · 대상 칸이 비어 있음 · 시도 2번 미만 · 오늘 이미 시도한 것은 제외 · 최신 공고 먼저. 이미지 공고·원티드는 제외."""
     ref = ref or today_kst()
     out = []
     for j in db.execute(select(Job).order_by(Job.id.desc())).scalars():
         raw = j.raw or {}
+        if only_ids is not None and j.id not in only_ids:
+            continue
+        if since is not None and str(raw.get("최초 수집") or "") < since.isoformat():
+            continue          # 수집일이 기준보다 오래된 공고는 이번 실행 대상이 아님
         if not gaps.is_active(j) or not gaps.blanks_of(raw, fields):
             continue
         if raw.get("채움 시도", 0) >= MAX_TRIES or raw.get("채움 시도일") == ref.isoformat():
@@ -122,14 +127,14 @@ def fill_one(j: Job, text: str, blanks: list[str], key, ai, ref: date, use: dict
 
 
 def run(apply: bool = False, max_n: int = MAX_PER_DAY, fields=FIELDS, email: str | None = None, fetch=None, ai=None, ref: date | None = None, say=print,
-        rules_only: bool = False) -> dict:
+        rules_only: bool = False, since: date | None = None, only_ids: set[int] | None = None) -> dict:
     ref = ref or today_kst()
     init_db()
     fetch = fetch or co.Fetcher().get
     use = {"model": None, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "calls": 0}
     out = {"mode": "저장함" if apply else "미리보기(저장 안 함)", "대상": 0, "채운 공고": 0, "채운 칸": {}, "건너뜀": [], "AI 사용": use}
     with SessionLocal() as db:
-        targets = pick_targets(db, fields, ref, max_n)
+        targets = pick_targets(db, fields, ref, max_n, since=since, only_ids=only_ids)
         out["대상"] = len(targets)
         if not apply:
             out["대상 예시"] = [f"{j.company} — {j.title} (빈칸: {', '.join(gaps.blanks_of(j.raw, fields))})" for j in targets]
@@ -188,13 +193,17 @@ def main(argv=None) -> int:
     ap.add_argument("--email", help="AI 키를 가진 계정 이메일(없으면 첫 관리자)")
     ap.add_argument("--rules-only", action="store_true", help="저장된 본문과 규칙 파서만 사용(AI API 0회)")
     ap.add_argument("--sleep", type=float, nargs=2, default=(3.0, 5.0), metavar=("MIN", "MAX"))
+    ap.add_argument("--since", help="이 날짜(YYYY-MM-DD) 이후에 처음 수집된 공고만 (예: 오늘 수집분만 채우기)")
+    ap.add_argument("--only-ids", help="공고 번호만 콤마로 지정 (예: 2409,2410)")
     a = ap.parse_args(argv)
+    since = date.fromisoformat(a.since) if a.since else None
+    only_ids = {int(x) for x in a.only_ids.split(",") if x.strip()} if a.only_ids else None
     fields = tuple(f.strip() for f in a.fields.split(",") if f.strip()) if a.fields else (("필수", "우대") if a.rules_only else FIELDS)
     bad = [f for f in fields if f not in gaps.GAP_FIELDS]
     if bad:
         ap.error(f"채울 수 없는 칸: {', '.join(bad)} (가능: {', '.join(gaps.GAP_FIELDS)})")
     f = co.Fetcher(sleep=tuple(a.sleep), max_requests=100)
-    res = run(apply=a.apply, max_n=a.max, fields=fields, email=a.email, fetch=f.get, rules_only=a.rules_only)
+    res = run(apply=a.apply, max_n=a.max, fields=fields, email=a.email, fetch=f.get, rules_only=a.rules_only, since=since, only_ids=only_ids)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 2 if res.get("중단") else 0
 

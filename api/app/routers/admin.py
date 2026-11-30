@@ -9,7 +9,7 @@ from ..deps import require_admin
 from .. import gaps, reviews
 from ..dates import today_kst
 from ..models import CollectRun, DemoUser, InviteCode, Job, SharedData, User, utcnow
-from ..schemas import FillIn, InviteCreateIn, JobImportIn, ReviewImportIn
+from ..schemas import DetailImportIn, FillIn, InviteCreateIn, JobImportIn, ReviewImportIn
 from ..security import new_invite_code
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -174,3 +174,40 @@ def job_import(body: JobImportIn, admin: User = Depends(require_admin)):
     if body.apply:
         raise HTTPException(422, "목록만으로는 저장하지 않습니다. 공고 상세·회사 정보·마감 검증이 필요합니다.")
     return co.import_listing(body.source, [p.model_dump() for p in body.pages], apply=body.apply, email=admin.email, compact=[i.model_dump() for i in body.items])
+
+
+@router.post("/job-detail-import")
+def job_detail_import(body: DetailImportIn, admin: User = Depends(require_admin), db: DBSession = Depends(get_db)):
+    """내 PC가 읽은 공고 상세를 반영합니다. 기본은 미리보기(저장 안 함). 기존 공고는 빈칸만, 새 공고는 상세·회사 정보가 모두 있을 때만 만듭니다."""
+    from scripts.sync_sheet import canon
+    from .. import detail_import as di
+    ref = today_kst()
+    by_key = {canon(j.source_key): j for j in db.scalars(select(Job))}
+    out = {"mode": "저장함" if body.apply else "미리보기(저장 안 함)", "받은 행": len(body.rows),
+           "새 공고": 0, "기존 공고 보강": 0, "채운 칸": {}, "건너뜀": []}
+    for row in body.rows:
+        key = canon(row.url)
+        job = by_key.get(key)
+        if job is not None:
+            res = di.merge_existing(job, row, ref)
+            if res["applied"]:
+                out["기존 공고 보강"] += 1
+                for col in res["applied"]:
+                    out["채운 칸"][col] = out["채운 칸"].get(col, 0) + 1
+            else:
+                out["건너뜀"].append(f"{row.company or row.url}: 채울 빈칸 없음")
+            continue
+        problem = di.new_job_problem(row)
+        if problem:
+            out["건너뜀"].append(f"{row.company or row.url}: {problem}")
+            continue
+        new = di.build_new_job(row, ref)
+        db.add(new)
+        by_key[key] = new
+        out["새 공고"] += 1
+    if body.apply:
+        db.commit()
+    else:
+        db.rollback()
+    out["건너뜀"] = out["건너뜀"][:50]
+    return out

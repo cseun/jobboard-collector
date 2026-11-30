@@ -87,3 +87,30 @@ class JobImportIn(BaseModel):
         if not self.pages and not self.items:
             raise ValueError("pages 또는 items 가 필요합니다.")
         return self
+
+
+class DetailRowIn(BaseModel):
+    """내 PC(예약 또는 수동)가 읽은 공고 상세 한 건. 칸 이름은 보드 칸과 대응합니다."""
+    url: str = Field(min_length=10, max_length=500)                 # 원문 URL(중복 판단 키)
+    source: Literal["wanted", "saramin", "jobkorea"]
+    company: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=300)
+    status: str = Field(default="", max_length=50)                  # 접수중 · 상시 · 채용시 등 원문 표기
+    deadline: str = Field(default="", max_length=200)               # 마감(KST) 원문 표기
+    location: str = Field(default="", max_length=100)
+    career: str = Field(default="", max_length=100)                 # 신입·경력
+    edu: str = Field(default="", max_length=200)                    # 학력 요건
+    tasks: str = Field(default="", max_length=4000)                 # 담당 업무
+    required: str = Field(default="", max_length=4000)              # 필수
+    preferred: str = Field(default="", max_length=4000)             # 우대
+    process: str = Field(default="", max_length=2000)               # 전형 절차
+    pay: str = Field(default="", max_length=500)                    # 급여(공고)
+    benefits: str = Field(default="", max_length=2000)              # 복지
+    body: str = Field(default="", max_length=20000)                 # 원문 본문
+    company_info: dict[str, Any] = Field(default_factory=dict)      # 회사 정보(사업내용·업종·대표자명 등)
+    company_source: str = Field(default="", max_length=500)         # 회사 정보 출처 URL
+
+
+class DetailImportIn(BaseModel):
+    rows: list[DetailRowIn] = Field(min_length=1, max_length=200)
+    apply: bool = False                                             # 기본은 미리보기(저장 안 함)
