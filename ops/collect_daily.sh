@@ -36,7 +36,7 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
   fi
   if [ "${REFRESH_MAX:-100}" != "0" ]; then
     echo "--- 마감 갱신(최대 ${REFRESH_MAX:-100}건) ---"
-    timeout 3600 docker compose exec -T api python -m scripts.refresh_status --apply --max "${REFRESH_MAX:-100}"
+    timeout 3600 docker compose exec -T api python -m scripts.refresh_status --apply --source saramin,jobkorea --max "${REFRESH_MAX:-100}"
   fi
   if [ "${ROLE_SPLIT_MAX:-30}" != "0" ]; then
     # 오늘 수집한 상세 공고 중 복수 직무인 것을 직무별 공고로 나눔(AI 호출 상한 ROLE_SPLIT_MAX, 기본 30건)
