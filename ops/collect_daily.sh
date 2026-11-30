@@ -3,13 +3,12 @@
 # - 이미 돌고 있으면 겹쳐 실행하지 않음(flock) · 최대 2시간 · 로그는 ~/jobboard-collect.log (오래된 줄은 자동 정리)
 # - 수집이 끝나면 이어서 ① 회사 정보(scripts.enrich_companies, COMPANY_MAX·기본 40) ② 마감 갱신(scripts.refresh_status, REFRESH_MAX·기본 100) ③ 빈칸 채우기(FILL_MAX·기본 10) ④ 지원 준비 요청 처리(PREP_MAX·기본 3). 각각 0이면 건너뜀. 회사 정보 단계는 번호 찾기(FIND_MAX·기본 30)·뉴스(NEWS_MAX·기본 30)도 함께 함
 # - 회사 정보 정리(회사명 통일 → 회사 정보 공유 → 회사 설명 정리, AI 호출 없음)
-# - △ 공고 상세 재판정(RECHECK_MAX·기본 50, AI 호출)
-# - 수집 직후 오늘 수집분 복수 직무 분할(ROLE_SPLIT_MAX·기본 200, 0이면 끔) → 오늘 수집분 빈칸 채우기(FILL_NEW_MAX·기본 100, 0이면 끔) → 이후 기존 적체분 빈칸 채우기(FILL_MAX·기본 10)
+# - 상세 확인(DETAIL_CHECK_MAX·기본 100): 직무 분할·대상·팀원·관련도를 한 번에 → 오늘 수집분 빈칸 채우기(FILL_NEW_MAX·기본 100, 0이면 끔) → 이후 기존 적체분 빈칸 채우기(FILL_MAX·기본 10)
 # - 환경변수로 바꾸기: COLLECT_ARGS="--apply --details --ai-images 20"  COLLECT_SOURCE="saramin,jobkorea"(기본. 원티드는 서버 IP를 막아서(403) 내 PC Chrome 예약으로 받음 → docs/LOCAL_WANTED_COLLECTION.md)  COLLECT_EMAIL=내@메일
 set -u
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="${COLLECT_LOG:-/var/log/jobboard-collect.log}"
-ARGS="${COLLECT_ARGS:---apply --details --ai-images 20}"
+ARGS="${COLLECT_ARGS:---apply --details --ai-images 20 --no-senior-ai}"
 SOURCE="${COLLECT_SOURCE:-saramin,jobkorea}"
 EMAIL_OPT=""; [ -n "${COLLECT_EMAIL:-}" ] && EMAIL_OPT="--email ${COLLECT_EMAIL}"
 touch "$LOG" 2>/dev/null || LOG="$HOME/jobboard-collect.log"
@@ -39,15 +38,10 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     echo "--- 마감 갱신(최대 ${REFRESH_MAX:-100}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.refresh_status --apply --source saramin,jobkorea --max "${REFRESH_MAX:-100}"
   fi
-  if [ "${ROLE_SPLIT_MAX:-30}" != "0" ]; then
-    # 오늘 수집한 상세 공고 중 복수 직무인 것을 직무별 공고로 나눔(AI 호출 상한 ROLE_SPLIT_MAX, 기본 30건)
-    TODAY="$(TZ=Asia/Seoul date +%F)"
-    echo "--- 복수 직무 검사·분할(아직 검사 안 한 상세 공고 전부, 하루 최대 ${ROLE_SPLIT_MAX:-200}건) ---"
-    timeout 3600 docker compose exec -T api python -m scripts.role_split --all --max "${ROLE_SPLIT_MAX:-200}" --apply
-  fi
-  if [ "${RECHECK_MAX:-50}" != "0" ]; then
-    echo "--- △ 공고 상세 재판정(하루 최대 ${RECHECK_MAX:-50}건) ---"
-    timeout 3600 docker compose exec -T api python -m scripts.recheck_uncertain --max "${RECHECK_MAX:-50}" --apply
+  if [ "${DETAIL_CHECK_MAX:-100}" != "0" ]; then
+    # 상세 확인: 직무 분할 · 구직 대상 · 신입·팀원 · 관련도(△ 재판정·직급 확인 포함)를 공고당 한 번 호출로
+    echo "--- 상세 확인(하루 최대 ${DETAIL_CHECK_MAX:-100}건) ---"
+    timeout 3600 docker compose exec -T api python -m scripts.detail_check --max "${DETAIL_CHECK_MAX:-100}" --apply
   fi
   if [ "${IMAGE_ROLES_MAX:-20}" != "0" ]; then
     # 이미지 공고를 방식 B로 읽어 직무별로 나눔(검증 없음, 출력 잘리면 대시보드에 '확인 필요' 알림)

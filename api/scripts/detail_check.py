@@ -1,0 +1,151 @@
+"""상세 확인: 공고 본문을 한 번만 보내서 직무 분할 · 구직 대상 · 신입·팀원 · 관련도를 한꺼번에 판정한다.
+
+    python -m scripts.detail_check --max 50            # 미리보기 (AI 호출은 함, 저장 안 함)
+    python -m scripts.detail_check --max 50 --apply    # 저장
+
+대상: 활성 공고, 본문 있음, 관련도 △ 이거나 제목에 직급 말이 있는 공고, 아직 상세 확인 안 한 공고.
+판정: 대상 예 + 신입·팀원 예 → ○ (세모 지움) / 대상 아니오 → × / 그 밖(모름 포함) → △ 유지.
+직무가 2개 이상이면 직무별 공고로 나눈다(multi_role). 잘리면 저장하지 않고 '확인 필요' 알림.
+"""
+import argparse
+import re
+from datetime import date
+
+from scripts import multi_role as mr
+from scripts import sync_sheet as ss
+
+MARK = "상세 확인"
+MIN_BODY = 100
+MAX_TOKENS = 16000
+TITLE_PAT = re.compile(r"팀장|책임|수석|리드|파트장|실장|그룹장|매니저|Lead|Manager|연구원|선임|주임|사원|팀원", re.I)
+TARGET = ("로봇(제어·ROS·AMR·협동로봇), 제조·반도체·디스플레이 장비 SW, 머신비전·비전·영상처리·검사 SW, "
+          "스마트팩토리·공장자동화(PLC·MES), 임베디드·펌웨어, AI·LLM·AX 개발, SW 테스트·검증(QA), 자율주행")
+PROMPT = (
+    "아래 채용공고를 하나씩 나눠서 판단하세요. JSON 객체 하나로만 답하세요.\n"
+    "직무(포지션)가 여러 개면 직무마다 하나씩 나누세요(최대 4개).\n"
+    f"직무마다: 구직 대상 여부(대상: {TARGET}). 사내 ERP·그룹웨어 운영은 제조 회사일 때만 대상.\n"
+    "신입·팀원 여부 규칙:\n"
+    "- 신입, 신입·경력, 경력무관 → 예\n"
+    "- 「경력」만 있고 연차가 없으면 경력 처리 → 팀원급 예\n"
+    "- 경력 N년 (N≤5) → 예, 6년 이상 → 아니오\n"
+    "- 팀장·책임·수석·리드 직급만이면 아니오\n"
+    "- 채용 구분·경력 표기가 전혀 없으면 모름. 추측하지 마세요.\n"
+    "직무 중 대상이 하나라도 있으면 공고의 대상은 예, 대상 직무 중 신입·팀원이 하나라도 있으면 공고의 신입또는팀원은 예입니다.\n"
+    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
+    "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
+    "보이지 않는 항목은 빈 값으로 두고, 추측하거나 요약하지 마세요.\n\n"
+)
+
+
+def verdict(data: dict) -> str:
+    """○ / × / △ 중 하나. 판정이 안 되면 △ (세모 유지)."""
+    d, s = data.get("대상"), data.get("신입또는팀원")
+    if d == "아니오":
+        return "×"
+    if d == "예" and s == "예":
+        return "○"
+    return "△"
+
+
+def roles_of(data: dict) -> list[dict]:
+    out = []
+    for r in (data.get("직무") or [])[:4]:
+        if not isinstance(r, dict) or not str(r.get("직무명") or "").strip():
+            continue
+        if r.get("신입또는팀원") == "아니오" or r.get("신입또는팀원") is False:
+            continue
+        out.append({"title": str(r["직무명"]).strip(), "location": str(r.get("근무 위치") or "").strip(),
+                    "career": str(r.get("신입·경력") or "").strip(), "education": str(r.get("학력 요건") or "").strip(),
+                    "tasks": list(r.get("담당 업무") or []), "required": list(r.get("필수") or []),
+                    "preferred": list(r.get("우대") or [])})
+    return out
+
+
+def candidates(jobs, limit: int):
+    from app.gaps import is_active
+    out = []
+    for j in jobs:
+        raw = j.raw or {}
+        if not is_active(j) or raw.get(MARK) or raw.get("합본 공고 표시"):
+            continue
+        if len(raw.get("원문 본문") or "") < MIN_BODY:
+            continue
+        if raw.get("관련도") == "△" or TITLE_PAT.search(j.title or "") or "직급 확인" in raw:
+            out.append(j)
+    return out[:limit]
+
+
+def ai_reader(model: str | None = None):
+    from app.routers import ai as ai_mod
+    from app.db import SessionLocal
+    from scripts.collect import TEXT_AI_MODEL, _ai_key
+    model = model or TEXT_AI_MODEL
+
+    def read(company: str, title: str, body: str):
+        with SessionLocal() as db:
+            key = _ai_key(db, None)
+        text = f"{PROMPT}회사: {company}\n제목: {title}\n본문:\n{body[:6000]}"
+        res = ai_mod._call("anthropic", key, model, [{"role": "user", "text": text}], [], MAX_TOKENS)
+        if res.get("truncated"):
+            return {"__truncated": True}
+        return ai_mod._parse_json(res["text"])
+    return read
+
+
+def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
+    from sqlalchemy import select
+    from app.alerts import add_alert
+    from app.models import Job
+    from scripts.title_judge import tag_relevance
+    today = today or date.today()
+    jobs = list(db.execute(select(Job)).scalars())
+    out = {"mode": "저장함" if apply else "미리보기", "대상": 0, "○": 0, "×": 0, "△ 유지": 0, "잘림": 0, "직무 나눔": 0, "결과": []}
+    for j in candidates(jobs, limit):
+        out["대상"] += 1
+        data = reader(j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "")
+        if isinstance(data, dict) and data.get("__truncated"):
+            out["잘림"] += 1
+            if apply:
+                add_alert(db, "출력 잘림", f"{j.company} · {j.title[:40]}", f"id {j.id}: 상세 확인 출력이 잘렸습니다. 직접 확인하세요.", today)
+                raw = dict(j.raw or {}); raw[MARK] = today.isoformat(); j.raw = raw
+            continue
+        if not isinstance(data, dict):
+            out["△ 유지"] += 1
+            continue
+        v = verdict(data)
+        out["○" if v == "○" else "×" if v == "×" else "△ 유지"] += 1
+        roles = roles_of(data)
+        row = {"id": j.id, "회사": j.company, "제목": j.title[:40], "판정": v, "직무": [r["title"] for r in roles]}
+        out["결과"].append(row)
+        if apply:
+            raw = dict(j.raw or {})
+            if v in ("○", "×"):
+                tag_relevance(raw, v)
+                raw["관련도 이유"] = f"상세 확인: 대상 {data.get('대상')} · 신입·팀원 {data.get('신입또는팀원')}"
+            raw.pop("직급 확인", None)
+            raw[MARK] = today.isoformat()
+            j.raw = raw
+            db.commit()
+        if len(roles) >= 2:
+            payload = {"parent_source_key": j.source_key, "roles": roles}
+            res = mr.import_roles(db, payload, apply)
+            out["직무 나눔"] += 1
+            row["저장 대상 직무"] = [s["title"] for s in res.get("selected", [])]
+    return out
+
+
+def main(argv=None) -> int:
+    import json
+    from app.db import SessionLocal
+    ap = argparse.ArgumentParser(description="상세 확인(한 번 호출로 분할·대상·팀원·관련도)")
+    ap.add_argument("--max", type=int, default=50)
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--model", default=None)
+    a = ap.parse_args(argv)
+    with SessionLocal() as db:
+        print(json.dumps(run(db, a.max, a.apply, ai_reader(a.model)), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

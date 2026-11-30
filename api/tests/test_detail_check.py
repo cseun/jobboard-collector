@@ -1,0 +1,43 @@
+import types
+from datetime import date
+
+from app.db import SessionLocal
+from app.models import Job
+from scripts import detail_check as dc
+
+URL = "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=77700001"
+
+
+def test_verdict_rules():
+    assert dc.verdict({"대상": "예", "신입또는팀원": "예"}) == "○"
+    assert dc.verdict({"대상": "아니오", "신입또는팀원": "예"}) == "×"
+    assert dc.verdict({"대상": "예", "신입또는팀원": "모름"}) == "△"
+
+
+def test_roles_skip_non_junior():
+    data = {"직무": [{"직무명": "A", "신입또는팀원": "예"}, {"직무명": "B", "신입또는팀원": "아니오"}, {"직무명": ""}]}
+    assert [r["title"] for r in dc.roles_of(data)] == ["A"]
+
+
+def test_candidates_pick_triangles_and_senior_titles():
+    body = "본문 " * 40
+    jobs = [types.SimpleNamespace(title="개발자", status="접수중", raw={"관련도": "△", "원문 본문": body}),
+            types.SimpleNamespace(title="팀장급 개발자", status="접수중", raw={"관련도": "○", "원문 본문": body}),
+            types.SimpleNamespace(title="개발자", status="접수중", raw={"관련도": "○", "원문 본문": body}),
+            types.SimpleNamespace(title="팀장", status="마감", raw={"관련도": "△", "원문 본문": body})]
+    assert len(dc.candidates(jobs, 10)) == 2
+
+
+def test_run_marks_relevance_and_splits_roles(client):
+    body = "본문 " * 60
+    data = {"대상": "예", "신입또는팀원": "예", "직무": [
+        {"직무명": "머신비전 검사 SW 개발", "신입또는팀원": "예", "필수": ["C++ 가능자"], "담당 업무": ["검사 개발"]},
+        {"직무명": "머신비전 알고리즘 연구", "신입또는팀원": "예", "필수": ["Python 가능자"], "담당 업무": ["알고리즘"]}]}
+    with SessionLocal() as db:
+        db.add(Job(source_key=URL, company="(주)테스트", title="팀장급 머신비전", status="접수중", location="경기",
+                   raw={"관련도": "△", "원문 본문": body, "직급 확인": "x"}))
+        db.commit()
+        out = dc.run(db, 5, True, lambda c, t, b: data, date(2026, 11, 30))
+        assert out["○"] == 1 and out["직무 나눔"] == 1
+        parent = db.query(Job).filter(Job.source_key == URL).one()
+        assert parent.raw["관련도"] == "○" and parent.raw.get("상세 확인")
