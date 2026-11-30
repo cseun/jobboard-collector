@@ -41,7 +41,7 @@ from scripts import title_judge as tj
 from scripts.collect_sources import (SOURCES, company_headcount, jobkorea_parse_detail, jobkorea_parse_frame, jobkorea_status, saramin_company_parse,
                                      saramin_company_url, saramin_next, saramin_parse,
                                      saramin_status, wanted_parse_detail)
-from scripts.text_requirements import parse_requirements, parse_sections
+from scripts.text_requirements import parse_requirements
 
 DETAIL_URL = "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx={id}"
 VIEW_URL = "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx={id}"
@@ -152,10 +152,7 @@ def quality_reason(p: dict, d: dict, comp: dict | None, live: dict | None, ref: 
     info = d.get("_detail")
     if not info or info.get("is_image"):
         return "상세 본문 없음 또는 이미지 전체 OCR 미완료"
-    sections = d.get("_sections") or parse_sections(info.get("text") or "")
-    if not sections.get("담당 업무") or not sections.get("필수"):
-        return "업무·필수 항목 구분 실패"
-    unrelated = unrelated_role_reason(p.get("title", ""), sections["담당 업무"])
+    unrelated = unrelated_role_reason(p.get("title", ""), "")       # 항목 칸은 상세 확인(AI)이 채움 → 여기서는 제목만 본다
     if unrelated:
         return unrelated
     if not live or (live.get("due") and live["due"] < ref) or (
@@ -167,7 +164,7 @@ def quality_reason(p: dict, d: dict, comp: dict | None, live: dict | None, ref: 
     recruiter = recruiter_company_reason(p.get("company", ""), comp)
     if recruiter:
         return recruiter
-    d["_sections"], d["_company"], d["_live"] = sections, comp, live
+    d["_sections"], d["_company"], d["_live"] = {}, comp, live
     return ""
 
 
@@ -709,7 +706,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                         if reviewed.get("multiple_roles"):
                             d["_multi_role"] = True
                         if reviewed["sections"]:
-                            d["_sections"] = {**parse_sections(info["text"]), **reviewed["sections"]}
+                            d["_sections"] = dict(reviewed["sections"])
                             d["_text_ai"] = reviewed
                         ai_use["tokens_in"] += reviewed["tokens_in"]
                         ai_use["tokens_out"] += reviewed["tokens_out"]
@@ -762,7 +759,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                         if reviewed.get("multiple_roles"):
                             d["_multi_role"] = True
                         if reviewed["sections"]:
-                            d["_sections"] = {**parse_sections(info["text"]), **reviewed["sections"]}
+                            d["_sections"] = dict(reviewed["sections"])
                             d["_text_ai"] = reviewed
                         ai_use["tokens_in"] += reviewed["tokens_in"]
                         ai_use["tokens_out"] += reviewed["tokens_out"]
@@ -832,11 +829,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                 if d.get("_multi_role"):
                     rejected["복수 직무 분리 검증 대기"] += 1
                     continue
-                sections = d.get("_sections") or parse_sections(info.get("text") or "")
-                if not sections.get("담당 업무") or not sections.get("필수"):
-                    rejected["업무·필수 항목 구분 실패"] += 1
-                    continue
-                unrelated = unrelated_role_reason(p.get("title", ""), sections["담당 업무"])
+                unrelated = unrelated_role_reason(p.get("title", ""), "")
                 if unrelated:
                     rejected[unrelated] += 1
                     continue

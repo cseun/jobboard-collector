@@ -32,8 +32,9 @@ PROMPT = (
     "- 채용 구분·경력 표기가 전혀 없으면 모름. 추측하지 마세요.\n"
     "직무 중 대상이 하나라도 있으면 공고의 대상은 예, 대상 직무 중 신입·팀원이 하나라도 있으면 공고의 신입또는팀원은 예입니다.\n"
     "고용형태는 본문에 적힌 대로 정규직·계약직·인턴·파견·프리랜서 중 하나, 없으면 모름.\n"
+    "담당 업무·필수·우대·전형 절차·복지·급여는 본문에 적힌 문장을 그대로 복사하고, 본문에 없으면 빈 값으로 두세요. 추측하지 마세요.\n"
     "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
-    "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
+    "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"전형 절차\": \"\", \"복지\": [], \"급여(공고)\": \"\", \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
     "보이지 않는 항목은 빈 값으로 두고, 추측하거나 요약하지 마세요.\n\n"
 )
 
@@ -81,7 +82,28 @@ def roles_of(data: dict) -> list[dict]:
         out.append({"title": str(r["직무명"]).strip(), "location": str(r.get("근무 위치") or "").strip(),
                     "career": str(r.get("신입·경력") or "").strip(), "education": str(r.get("학력 요건") or "").strip(),
                     "tasks": list(r.get("담당 업무") or []), "required": list(r.get("필수") or []),
-                    "preferred": list(r.get("우대") or [])})
+                    "preferred": list(r.get("우대") or []), "process": str(r.get("전형 절차") or "").strip(),
+                    "benefits": list(r.get("복지") or []), "pay": str(r.get("급여(공고)") or "").strip()})
+    return out
+
+
+def _flat(s) -> str:
+    return re.sub(r"\s+", "", str(s or "")).lower()
+
+
+def grounded(role: dict, body: str) -> dict:
+    """AI가 낸 항목 중 원문에 실제로 있는 문장만 남긴다(없으면 빈 값)."""
+    b = _flat(body)
+
+    def ok(v) -> bool:
+        f = _flat(v)
+        return bool(f) and f in b
+    out = dict(role)
+    for k in ("location", "career", "education", "process", "pay"):
+        if out.get(k) and not ok(out[k]):
+            out[k] = ""
+    for k in ("tasks", "required", "preferred", "benefits"):
+        out[k] = [x for x in (out.get(k) or []) if ok(x)]
     return out
 
 
@@ -149,7 +171,7 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
             continue
         v = verdict(data)
         out["○" if v == "○" else "×" if v == "×" else "△ 유지"] += 1
-        roles = roles_of(data)
+        roles = [grounded(r, (j.raw or {}).get("원문 본문") or "") for r in roles_of(data)]
         row = {"id": j.id, "회사": j.company, "제목": j.title[:40], "판정": v, "직무": [r["title"] for r in roles]}
         out["결과"].append(row)
         if apply:
@@ -167,6 +189,10 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
                 j.title = new_title
             raw[MARK] = today.isoformat()
             j.raw = raw
+            if len(roles) == 1:                               # 직무가 하나면 그 내용으로 이 공고의 빈칸을 채운다(이미 있는 값은 그대로)
+                from scripts.image_roles import fill_single
+                fill_single(j, roles[0], today, by="AI 상세 확인")
+                out["빈칸 채움"] = out.get("빈칸 채움", 0) + 1
             db.commit()
         if len(roles) >= 2:
             payload = {"parent_source_key": j.source_key, "roles": roles}

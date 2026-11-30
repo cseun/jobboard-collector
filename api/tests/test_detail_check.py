@@ -62,3 +62,16 @@ def test_employment_type_normalized_and_history_kept():
     manual = {"고용 형태": "인턴", "고용 형태 출처": "직접 입력"}
     set_emp(manual, "정규직", date(2026, 11, 30))
     assert manual["고용 형태"] == "인턴"
+
+
+def test_grounded_keeps_only_sentences_found_in_body():
+    from scripts.detail_check import grounded
+    body = "주요 업무: 로봇 제어 SW 개발\n자격: C++ 개발 경험"
+    role = {"title": "로봇 SW", "location": "경기 시흥", "career": "추정 경력", "education": "",
+            "tasks": ["로봇 제어 SW 개발", "없는 업무"], "required": ["C++ 개발 경험"], "preferred": ["ROS 경험"],
+            "process": "", "benefits": [], "pay": ""}
+    g = grounded(role, body)
+    assert g["tasks"] == ["로봇 제어 SW 개발"]
+    assert g["required"] == ["C++ 개발 경험"]
+    assert g["preferred"] == []
+    assert g["career"] == ""

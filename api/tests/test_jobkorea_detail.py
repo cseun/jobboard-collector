@@ -26,7 +26,7 @@ def test_jobkorea_srcdoc_only_and_company_fields():
     row = {"_detail": d}
     p = {"src": "jobkorea", "title": "로봇 SW 개발", "company": "에이로봇"}
     assert co.quality_reason(p, row, {"fields": d["company_fields"]}, jobkorea_status(html), date(2026, 11, 27)) == ""
-    assert row["_sections"]["필수"] == "- ROS2 개발 경험"
+    assert row["_sections"] == {}
 
 
 def test_jobkorea_image_and_outer_page_text_cannot_pass():

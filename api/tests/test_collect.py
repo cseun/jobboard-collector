@@ -53,7 +53,7 @@ def test_quality_requires_structured_detail_company_and_live_deadline():
     p = {"src": "saramin"}
     d = {"_detail": co.parse_detail(DET_TEXT)}
     assert co.quality_reason(p, d, company, {"due": date(2026, 12, 9), "kind": "date"}, TODAY) == ""
-    assert "임베디드 리눅스" in d["_sections"]["담당 업무"]
+    assert d["_sections"] == {}          # 항목 칸은 규칙으로 나누지 않고 상세 확인(AI)이 채움
     assert co.quality_reason(p, d, company, {"due": date(2026, 11, 24), "kind": "date"}, TODAY)
     assert co.quality_reason(p, d, None, {"due": date(2026, 12, 9), "kind": "date"}, TODAY)
     assert co.quality_reason(p, {"_detail": co.parse_detail(DET_IMG)}, company,
