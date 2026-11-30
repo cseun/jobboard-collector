@@ -51,3 +51,8 @@ def test_it_role_not_included_when_company_is_not_manufacturing():
     roles = validate_roles([{"title": "IT", "tasks": ["사내 업무시스템(그룹웨어, ERP) 운영 및 개발"], "required": ["MS-SQL, Oracle DB 활용 가능자"]}],
                            body, "온라인 쇼핑몰 운영")
     assert not roles[0].get("manual_target")
+
+
+def test_prompt_asks_for_target_roles_only():
+    from scripts.role_split import PROMPT
+    assert "구직 대상 직무만" in PROMPT and "영업" in PROMPT
