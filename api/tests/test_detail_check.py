@@ -140,5 +140,6 @@ def test_family_and_child_tuition_go_to_childcare_category():
     Base.metadata.create_all(eng)
     with Session(bind=eng) as db:
         seed_welfare(db)
-        assert welfare_categories(db, "의료비지원(가족) 자녀학자금 가족수당") == ["출산·육아 지원"]
+        assert welfare_categories(db, "자녀학자금 가족수당") == ["출산·육아 지원"]
+        assert welfare_categories(db, "의료비지원(가족)") == ["건강검진·의료"]
         assert welfare_categories(db, "본인학자금 지원") == ["교육·자기계발"]
