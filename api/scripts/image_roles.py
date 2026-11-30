@@ -74,11 +74,17 @@ def read(urls: list[str], key: str, model: str, common: bool = True) -> dict:
     from app.routers import ai as ai_mod
     from scripts.collect import AI_MODEL, SLICE_H, SLICE_OVERLAP
     from scripts.test_image_read import estimate_cost, fetch_image, slice_image
-    images = []
+    from scripts.image_ocr import filter_parts
+    parts_all = []
     for u in urls:
         data, media, _ = fetch_image(u)
         parts, _ = slice_image(data, media, SLICE_H, SLICE_OVERLAP)
-        images += [{"media_type": m, "data": base64.b64encode(d).decode()} for d, m in parts]
+        parts_all += parts
+    kept = filter_parts(parts_all)          # 글씨 없는 조각은 AI에 보내지 않는다
+    if not kept:
+        return {"data": {"직무": []}, "truncated": False, "tokens_in": 0, "tokens_out": 0,
+                "images": 0, "cost_usd": 0.0, "skipped": "글씨 없음"}
+    images = [{"media_type": m, "data": base64.b64encode(d).decode()} for d, m in kept]
     res = ai_mod._call("anthropic", key, model or AI_MODEL, [{"role": "user", "text": build_prompt(common)}], images, IMAGE_MAX_TOKENS)
     truncated = bool(res.get("truncated"))
     data = None if truncated else ai_mod._parse_json(res["text"])
@@ -101,6 +107,11 @@ def run_images(db, max_n: int, apply: bool, reader, today: date | None = None, c
     for j in jobs[:max_n]:
         out["검사"] += 1
         res = reader(list((j.raw or {}).get("이미지 주소") or []), common)
+        if res.get("skipped"):
+            out["글씨 없음"] = out.get("글씨 없음", 0) + 1
+            if apply:
+                raw = dict(j.raw or {}); raw["이미지 직무 검사"] = today.isoformat(); j.raw = raw
+            continue
         if res.get("truncated"):
             out["잘림(확인 필요)"] += 1
             out["결과"].append({"id": j.id, "회사": j.company, "제목": j.title[:40], "상태": "잘림"})
