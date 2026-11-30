@@ -37,7 +37,8 @@ PROMPT = (
     "담당 업무는 핵심 키워드형으로 3~6개, 한 항목 15자 안팎(예: '검사 SW 개발·유지보수', 'C++/MFC 앱', '카메라·조명 연동'). "
     "필수·우대는 한 항목 25자 안팎으로 3~5개. 전형 절차·복지·급여는 짧게. 목록 기호 없이 명사형으로 쓰세요(예: '과제 제출 필수'). "
     "기술·경험·자격·절차처럼 구체적인 것만 쓰고, '문제를 분석하는 분'처럼 추상적인 문장은 빼세요. 본문에 없으면 빈 값으로 두세요. 추측하지 마세요.\n"
-    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"요구\": {\"필수\": [], \"우대\": []}, \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
+    "직무들이 공통으로 쓰는 조건(학력·근무지·전형 절차·복지·급여)은 '공통'에 한 번만 적으세요.\n"
+    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"요구\": {\"필수\": [], \"우대\": []}, \"공통\": {\"학력 요건\": \"\", \"근무 위치\": \"\", \"전형 절차\": \"\", \"복지\": [], \"급여(공고)\": \"\"}, \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
     "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"전형 절차\": \"\", \"복지\": [], \"급여(공고)\": \"\", \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
     "보이지 않는 항목은 빈 값으로 두고, 추측하거나 요약하지 마세요.\n\n"
 )
@@ -140,6 +141,24 @@ def grounded(role: dict, body: str) -> dict:
         items = [clean_item(x) for x in (out.get(k) or [])]
         out[k] = [x for x in items if x and supported(x, body)][:cap]
     out["benefits"] = welfare_cats(out.get("benefits") or [])            # 복지는 대표 항목으로
+    return out
+
+
+def inherit_common(roles: list[dict], data: dict, body: str) -> list[dict]:
+    """직무에 비어 있는 학력·근무지·전형·복지·급여는 공통 조건(원문에 있는 것만)으로 채운다."""
+    common = data.get("공통") if isinstance(data, dict) and isinstance(data.get("공통"), dict) else {}
+    shared = grounded({"location": common.get("근무 위치"), "education": common.get("학력 요건"),
+                       "process": common.get("전형 절차"), "benefits": common.get("복지") or [],
+                       "pay": common.get("급여(공고)")}, body)
+    out = []
+    for r in roles:
+        r = dict(r)
+        for key in ("location", "education", "process", "pay"):
+            if not r.get(key) and shared.get(key):
+                r[key] = shared[key]
+        if not r.get("benefits") and shared.get("benefits"):
+            r["benefits"] = shared["benefits"]
+        out.append(r)
     return out
 
 
@@ -259,6 +278,7 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
         out["○" if v == "○" else "×" if v == "×" else "△ 유지"] += 1
         from scripts.role_split import company_context, mark_it_ops
         roles = [grounded(r, (j.raw or {}).get("원문 본문") or "") for r in roles_of(data)]
+        roles = inherit_common(roles, data, (j.raw or {}).get("원문 본문") or "")   # 직무 공통 조건(학력 등)을 각 직무에도
         roles = mark_it_ops(roles, company_context(j.raw or {}))         # 사내 IT 직무: 회사 분야·사업내용으로 판단
         row = {"id": j.id, "회사": j.company, "제목": j.title[:40], "판정": v, "직무": [r["title"] for r in roles]}
         out["결과"].append(row)

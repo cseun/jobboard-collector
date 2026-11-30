@@ -111,3 +111,14 @@ def test_single_role_title_is_posting_name_dash_role():
     from scripts.detail_check import single_role_title
     assert single_role_title("2026년 11월 테크윙 각 부문 채용", [{"title": "Vision SW"}]) == "2026년 11월 테크윙 각 부문 - Vision SW"
     assert single_role_title("Vision SW", [{"title": "A"}, {"title": "B"}]) is None
+
+
+def test_common_conditions_fill_roles_left_blank():
+    from scripts.detail_check import inherit_common
+    body = "학력 : 학사 이상(전공 무관) 전형: 서류 면접"
+    roles = [{"title": "IT", "education": "", "location": "", "process": "", "benefits": [], "pay": ""},
+             {"title": "Vision SW", "education": "전문학사 이상", "location": "", "process": "", "benefits": [], "pay": ""}]
+    data = {"공통": {"학력 요건": "학사 이상", "전형 절차": "서류 면접"}}
+    out = inherit_common(roles, data, body)
+    assert out[0]["education"] == "학사 이상"
+    assert out[1]["education"] == "전문학사 이상"
