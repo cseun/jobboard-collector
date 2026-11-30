@@ -29,12 +29,19 @@ MFG = re.compile(r"제조|반도체|로봇|스마트\s*팩토리|스마트팩토
 TEXT_FIELDS = ("location", "career", "education")
 
 
+def company_context(raw: dict) -> str:
+    """판단에 쓸 회사 정보: 회사 설명·제품, 사업내용, 업종."""
+    info = (raw or {}).get("회사 정보") or {}
+    parts = [(raw or {}).get("회사 설명·제품"), info.get("사업내용"), info.get("업종"), (raw or {}).get("회사 업종")]
+    return " ".join(str(p) for p in parts if p and str(p).strip() not in ("미확인", "-", "원문 확인 필요"))
+
+
 def _in_text(s: str, text: str) -> bool:
     s = (s or "").strip()
     return len(s) >= 2 and s in text
 
 
-def validate_roles(roles, text: str) -> list[dict]:
+def validate_roles(roles, text: str, company: str = "") -> list[dict]:
     """원문에 있는 값만 남기고, 쓸 수 없는 직무는 버린다."""
     out, seen = [], set()
     for r in roles or []:
@@ -55,9 +62,9 @@ def validate_roles(roles, text: str) -> list[dict]:
         if not clean.get("required"):
             continue                       # 필수 항목이 없으면 직무 공고로 쓸 수 없음
         # 사용자 규칙: ERP·그룹웨어 등 사내 IT 운영 직무는 제조·로봇·스마트공장 회사일 때만 포함
-        if IT_OPS.search(title + " " + " ".join(clean.get("tasks", []))) and MFG.search(text):
+        if IT_OPS.search(title + " " + " ".join(clean.get("tasks", []))) and MFG.search(company or ""):
             clean["manual_target"] = True
-            clean["manual_reason"] = "제조업 회사의 사내 IT(ERP·그룹웨어 등) 운영 직무 — 사용자 규칙에 따라 포함"
+            clean["manual_reason"] = "제조·반도체·로봇·스마트공장 회사의 사내 IT(ERP·그룹웨어 등) 운영 직무 — 사용자 규칙에 따라 포함"
         seen.add(title)
         out.append(clean)
     return out
@@ -79,9 +86,9 @@ def ai_reader(model: str | None = None):
     return read
 
 
-def build_payload(parent_key: str, text: str, reader) -> dict:
+def build_payload(parent_key: str, text: str, reader, company: str = "") -> dict:
     data = reader(text)
-    roles = validate_roles(data.get("roles") if isinstance(data, dict) else [], text)
+    roles = validate_roles(data.get("roles") if isinstance(data, dict) else [], text, company)
     return {"parent_source_key": parent_key, "roles": roles}
 
 
@@ -103,7 +110,7 @@ def run_new(db, since, max_n: int, apply: bool, reader, today=None) -> dict:
             and len((j.raw or {}).get("원문 본문") or "") >= MIN_BODY]
     for j in jobs[:max_n]:
         out["검사"] += 1
-        payload = build_payload(j.source_key, (j.raw or {}).get("원문 본문"), reader)
+        payload = build_payload(j.source_key, (j.raw or {}).get("원문 본문"), reader, company_context(j.raw or {}))
         n = len(payload["roles"])
         if n < 2:
             out["단일·건너뜀"] += 1

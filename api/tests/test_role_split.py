@@ -37,3 +37,17 @@ def test_build_payload_uses_reader_and_parent_key():
 def test_no_reader_output_gives_empty_roles():
     p = build_payload("x", BODY, lambda text: {})
     assert p["roles"] == []
+
+
+def test_it_role_included_when_company_is_manufacturing_even_if_body_has_no_keyword():
+    body = "IT | 사내 업무시스템(그룹웨어, ERP) 운영 및 개발 | 경력\n자격사항 * 경력 * MS-SQL, Oracle DB 활용 가능자\n"
+    roles = validate_roles([{"title": "IT", "tasks": ["사내 업무시스템(그룹웨어, ERP) 운영 및 개발"], "required": ["MS-SQL, Oracle DB 활용 가능자"]}],
+                           body, "반도체 후공정 검사장비 제조")
+    assert roles[0].get("manual_target") is True
+
+
+def test_it_role_not_included_when_company_is_not_manufacturing():
+    body = "IT | 사내 업무시스템(그룹웨어, ERP) 운영 및 개발 | 경력\n자격사항 * 경력 * MS-SQL, Oracle DB 활용 가능자\n"
+    roles = validate_roles([{"title": "IT", "tasks": ["사내 업무시스템(그룹웨어, ERP) 운영 및 개발"], "required": ["MS-SQL, Oracle DB 활용 가능자"]}],
+                           body, "온라인 쇼핑몰 운영")
+    assert not roles[0].get("manual_target")

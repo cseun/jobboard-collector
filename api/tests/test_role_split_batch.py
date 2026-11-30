@@ -20,7 +20,7 @@ BODY = (
 def _add(db, url, title, body):
     db.add(Job(source_key=url, company="(주)테크윙", title=title, status="접수중", location="경기",
                raw={"구분": "[신규·수집]", "공고명·담당 업무": title, "원문 URL": url, "필수": "x",
-                    "원문 본문": body, "최초 수집": TODAY.isoformat(), "기업명": "(주)테크윙"}))
+                    "원문 본문": body, "최초 수집": TODAY.isoformat(), "기업명": "(주)테크윙", "회사 설명·제품": "반도체 후공정 검사장비 제조"}))
 
 
 def _two_role_reader(text):
