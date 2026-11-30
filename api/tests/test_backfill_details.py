@@ -76,11 +76,8 @@ def test_retry_errors_only_retries_once_on_same_day(client):
         assert bd.targets(db, TODAY, 10, retry_errors=True) == []
 
 
-def test_focus_selects_ax_ai_vision_robot_sw_only():
-    j_hit = _job({"직무 분류": ["로봇 SW"], "분야": []})
-    j_hit.title = "머신비전 SW 개발자"
-    j_miss = _job({"직무 분류": ["영업"], "분야": []})
-    j_miss.title = "영업 대리"
-    assert bd.FOCUS_RE.search(bd.focus_text(j_hit))
-    assert not bd.FOCUS_RE.search(bd.focus_text(j_miss))
-    assert bd.FOCUS_RE.search("ROS2 개발")
+def test_focus_uses_job_category_list():
+    j_hit = _job({"직무 분류": ["비전·영상처리 SW"]})
+    j_miss = _job({"직무 분류": ["자율주행"]})
+    assert bd.in_focus(j_hit) and not bd.in_focus(j_miss)
+    assert len(bd.FOCUS_CATS) == 7
