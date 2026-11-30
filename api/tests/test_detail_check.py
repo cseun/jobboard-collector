@@ -48,3 +48,17 @@ def test_pool_title_renamed_only_for_single_role():
     assert pool_rename("상시인재Pool (희망직무: 필드엔지니어)", [{"title": "필드엔지니어"}]) == "필드엔지니어"
     assert pool_rename("상시인재Pool (희망직무: 필드엔지니어)", [{"title": "A"}, {"title": "B"}]) is None
     assert pool_rename("로봇 SW 개발자", [{"title": "로봇 제어 개발자"}]) is None
+
+
+def test_employment_type_normalized_and_history_kept():
+    from datetime import date
+    from scripts.detail_check import normalize_emp, set_emp
+    assert normalize_emp("계약직(1년)") == "계약직"
+    assert normalize_emp("정규직") == "정규직"
+    assert normalize_emp("") == ""
+    raw = {"고용 형태": "정규직", "고용 형태 출처": "상세 요강 2026-11-01"}
+    set_emp(raw, "계약직", date(2026, 11, 30))
+    assert raw["고용 형태"] == "계약직" and raw["고용 형태 이력"][0]["값"] == "정규직"
+    manual = {"고용 형태": "인턴", "고용 형태 출처": "직접 입력"}
+    set_emp(manual, "정규직", date(2026, 11, 30))
+    assert manual["고용 형태"] == "인턴"

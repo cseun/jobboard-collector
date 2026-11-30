@@ -31,10 +31,34 @@ PROMPT = (
     "- 팀장·책임·수석·리드 직급만이면 아니오\n"
     "- 채용 구분·경력 표기가 전혀 없으면 모름. 추측하지 마세요.\n"
     "직무 중 대상이 하나라도 있으면 공고의 대상은 예, 대상 직무 중 신입·팀원이 하나라도 있으면 공고의 신입또는팀원은 예입니다.\n"
-    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
+    "고용형태는 본문에 적힌 대로 정규직·계약직·인턴·파견·프리랜서 중 하나, 없으면 모름.\n"
+    "형식: {\"대상\": \"예/아니오\", \"신입또는팀원\": \"예/아니오/모름\", \"고용형태\": \"\", \"직무\": [{\"직무명\": \"\", \"근무 위치\": \"\", "
     "\"신입·경력\": \"\", \"학력 요건\": \"\", \"담당 업무\": [], \"필수\": [], \"우대\": [], \"신입또는팀원\": \"예/아니오/모름\"}]}\n"
     "보이지 않는 항목은 빈 값으로 두고, 추측하거나 요약하지 마세요.\n\n"
 )
+
+
+EMP_RULES = [("정규", "정규직"), ("계약", "계약직"), ("인턴", "인턴"), ("파견", "파견직"), ("프리랜서", "프리랜서")]
+
+
+def normalize_emp(v) -> str:
+    """고용형태 표기를 보드 값(정규직·계약직·인턴·파견직·프리랜서)으로. 모르면 빈 문자열."""
+    t = str(v or "")
+    for key, val in EMP_RULES:
+        if key in t:
+            return val
+    return ""
+
+
+def set_emp(raw: dict, emp: str, today: date) -> None:
+    """고용 형태 칸 저장. 상세 요강을 다시 읽어 값이 달라지면 바꾸고 이전 값은 '고용 형태 이력'에 남긴다. 직접 입력한 값은 건드리지 않는다."""
+    if not emp or str(raw.get("고용 형태 출처") or "").startswith("직접"):
+        return
+    prev = raw.get("고용 형태")
+    if prev and prev != emp:
+        raw.setdefault("고용 형태 이력", []).append({"값": prev, "날짜": today.isoformat()})
+    raw["고용 형태"] = emp
+    raw["고용 형태 출처"] = f"상세 요강 {today.isoformat()}"
 
 
 def verdict(data: dict) -> str:
@@ -108,7 +132,9 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
     from scripts.title_judge import tag_relevance
     today = today or date.today()
     jobs = list(db.execute(select(Job)).scalars())
-    out = {"mode": "저장함" if apply else "미리보기", "대상": 0, "○": 0, "×": 0, "△ 유지": 0, "잘림": 0, "직무 나눔": 0, "결과": []}
+    out = {"mode": "저장함" if apply else "미리보기", "대상": 0, "○": 0, "×": 0, "△ 유지": 0, "잘림": 0, "직무 나눔": 0, "Pool 원본 삭제": 0, "결과": []}
+    from scripts.cleanup_excluded import user_text, is_referenced
+    user_data = user_text(db) if apply else ""
     for j in candidates(jobs, limit):
         out["대상"] += 1
         data = reader(j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "")
@@ -132,6 +158,7 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
                 tag_relevance(raw, v)
                 raw["관련도 이유"] = f"상세 확인: 대상 {data.get('대상')} · 신입·팀원 {data.get('신입또는팀원')}"
             raw.pop("직급 확인", None)
+            set_emp(raw, normalize_emp(data.get("고용형태")), today)
             new_title = pool_rename(j.title or "", roles)
             if new_title and new_title != j.title:          # 상시인재 Pool → 확인된 직무명 (원래 제목은 보관)
                 raw.setdefault("원래 공고명", j.title or "")
@@ -146,6 +173,11 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None) -> dict:
             res = mr.import_roles(db, payload, apply)
             out["직무 나눔"] += 1
             row["저장 대상 직무"] = [s["title"] for s in res.get("selected", [])]
+            if apply and POOL_TITLE.search(j.title or "") and not is_referenced(j, user_data):
+                db.delete(j)                              # 상시인재 Pool 원본은 직무 공고로 나눈 뒤 제거(내 데이터가 참조하면 남김)
+                db.commit()
+                out["Pool 원본 삭제"] += 1
+                row["Pool 원본"] = "삭제"
     return out
 
 
