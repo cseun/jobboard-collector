@@ -196,7 +196,7 @@ def test_image_posting_ai_cap(client):
     with SessionLocal() as db:
         jobs = db.execute(select(Job)).scalars().all()
     read = [j for j in jobs if j.raw.get("AI 읽은 날") == TODAY.isoformat()]
-    assert len(read) == 2 and read[0].raw["필수"] == "- C++ 3년" and "[기타안내]" in read[0].raw["이미지 공고 기타"]
+    assert len(read) == 2 and read[0].raw["필수"] == "C++ 3년" and "[기타안내]" in read[0].raw["이미지 공고 기타"]
     assert all(j.raw["이미지 공고"] for j in jobs)
     # 같은 날 다시 돌리면 이미 2건을 읽었으므로 더 읽지 않음(새 공고가 없어 요청도 없음)
     with SessionLocal() as db:
@@ -342,7 +342,7 @@ def test_text_posting_requirements_saved_by_rule_parser(client):
     co.run(["각"], apply=True, details=True, fetch=fake_fetch(pages), ref=TODAY, say=lambda *_: None, stop_known=99, max_career=-1, keep_grad=True)
     with SessionLocal() as db:
         j = db.execute(select(Job).where(Job.company == "에이치알코어스")).scalar_one()
-    assert "경력 3년 이상" in j.raw["필수"] and j.raw["필수·우대 출처"] == "규칙 파서"
+    assert "필수" not in j.raw or not j.raw.get("필수")          # 규칙 파서는 더 이상 항목 칸을 채우지 않음(상세 확인 AI가 채움)
 
 
 # ───────── v13n: 연결 끊김 견디기 · 관심 회사 ─────────

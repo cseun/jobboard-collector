@@ -41,7 +41,6 @@ from scripts import title_judge as tj
 from scripts.collect_sources import (SOURCES, company_headcount, jobkorea_parse_detail, jobkorea_parse_frame, jobkorea_status, saramin_company_parse,
                                      saramin_company_url, saramin_next, saramin_parse,
                                      saramin_status, wanted_parse_detail)
-from scripts.text_requirements import parse_requirements
 
 DETAIL_URL = "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx={id}"
 VIEW_URL = "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx={id}"
@@ -513,7 +512,7 @@ def ai_read_images(urls: list[str], key: str, model: str | None = None, slice_h:
 
 def _lines(v) -> str:
     if isinstance(v, list):
-        return "\n".join(f"- {x}" for x in v if str(x).strip())
+        return " / ".join(str(x).strip() for x in v if str(x).strip())
     return str(v or "").strip()
 
 
@@ -897,12 +896,6 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             if info:
                 if info["text"] and not info["is_image"]:
                     raw["원문 본문"] = info["text"][:BODY_KEEP]
-                if not info["is_image"]:                       # 텍스트 공고: 규칙으로 필수·우대를 나눔(못 찾으면 빈칸으로 남김)
-                    req = parse_requirements(info["text"])
-                    for k, v in req.items():
-                        raw[k] = v
-                    if req:
-                        raw["필수·우대 출처"] = "규칙 파서"
                 raw["이미지 공고"] = bool(info["is_image"])
                 if info["is_image"]:
                     raw["이미지 주소"] = info["images"]          # 원본 이미지 주소를 전부 보존(AI 입력 한도와 분리)
