@@ -129,3 +129,16 @@ def test_common_conditions_fill_roles_left_blank():
     out = inherit_common(roles, data, body)
     assert out[0]["education"] == "학사 이상"
     assert out[1]["education"] == "전문학사 이상"
+
+
+def test_family_and_child_tuition_go_to_childcare_category():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models import Base
+    from app.welfare import seed_welfare, welfare_categories
+    eng = create_engine("sqlite://")
+    Base.metadata.create_all(eng)
+    with Session(bind=eng) as db:
+        seed_welfare(db)
+        assert welfare_categories(db, "의료비지원(가족) 자녀학자금 가족수당") == ["출산·육아 지원"]
+        assert welfare_categories(db, "본인학자금 지원") == ["교육·자기계발"]
