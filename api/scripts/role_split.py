@@ -1,0 +1,106 @@
+"""복수 직무 공고의 원문 본문을 직무별로 나눠 multi_role 형식의 JSON을 만들고 저장합니다.
+
+    python -m scripts.role_split --parent "<원본 공고 원문 URL>"            # 미리보기(AI 호출 1회, 저장 안 함)
+    python -m scripts.role_split --parent "<원본 공고 원문 URL>" --apply     # 검증된 결과만 저장
+
+규칙
+- 원본 공고는 DB에 있고 '원문 본문'이 있어야 합니다.
+- AI가 낸 직무·항목 문장은 원문에 그대로 있는 것만 인정합니다(없는 문장은 버림).
+- 직무명이 원문에 없거나, 필수 항목이 하나도 없는 직무는 버립니다.
+- 저장은 multi_role.import_roles가 합니다(구직 대상 키워드 또는 manual_target 규칙 그대로 적용).
+"""
+import argparse
+import json
+
+from scripts import multi_role as mr
+from scripts import sync_sheet as ss
+
+PROMPT = (
+    "채용공고 원문에서 직무(포지션)별 정보를 JSON 객체 하나로만 출력하세요. "
+    "키는 roles 배열이고, 각 원소는 title(직무명), location, career, education, "
+    "tasks(배열), required(배열), preferred(배열)입니다. "
+    "값은 원문에 적힌 문장을 그대로 복사한 것만 쓰고, 원문에 없으면 빈 문자열이나 빈 배열로 두세요. "
+    "요약하거나 추정하지 마세요. 직무가 하나뿐이면 roles에 하나만 넣으세요.\n\n원문:\n"
+)
+LIST_FIELDS = ("tasks", "required", "preferred")
+TEXT_FIELDS = ("location", "career", "education")
+
+
+def _in_text(s: str, text: str) -> bool:
+    s = (s or "").strip()
+    return len(s) >= 2 and s in text
+
+
+def validate_roles(roles, text: str) -> list[dict]:
+    """원문에 있는 값만 남기고, 쓸 수 없는 직무는 버린다."""
+    out, seen = [], set()
+    for r in roles or []:
+        if not isinstance(r, dict):
+            continue
+        title = str(r.get("title") or "").strip()
+        if not title or title in seen or not _in_text(title, text):
+            continue
+        clean = {"title": title}
+        for f in TEXT_FIELDS:
+            v = str(r.get(f) or "").strip()
+            if v and _in_text(v, text):
+                clean[f] = v
+        for f in LIST_FIELDS:
+            items = [str(x).strip() for x in (r.get(f) or []) if _in_text(str(x), text)]
+            if items:
+                clean[f] = items
+        if not clean.get("required"):
+            continue                       # 필수 항목이 없으면 직무 공고로 쓸 수 없음
+        seen.add(title)
+        out.append(clean)
+    return out
+
+
+def ai_reader(model: str | None = None):
+    """Claude로 직무를 나눠 dict를 돌려주는 기본 리더."""
+    from app.routers import ai as ai_mod
+    from scripts.collect import TEXT_AI_MODEL, _ai_key
+    from app.db import SessionLocal
+
+    model = model or TEXT_AI_MODEL
+
+    def read(text: str) -> dict:
+        with SessionLocal() as db:
+            key = _ai_key(db, None)
+        resp = ai_mod._call("anthropic", key, model, [{"role": "user", "text": PROMPT + text[:100000]}], [], 4096)
+        return ai_mod._parse_json(resp["text"]) or {}
+    return read
+
+
+def build_payload(parent_key: str, text: str, reader) -> dict:
+    data = reader(text)
+    roles = validate_roles(data.get("roles") if isinstance(data, dict) else [], text)
+    return {"parent_source_key": parent_key, "roles": roles}
+
+
+def main(argv=None) -> int:
+    from app.db import SessionLocal
+    from app.models import Job
+    from sqlalchemy import select
+    ap = argparse.ArgumentParser(description="복수 직무 공고를 직무별로 나눠 저장(기본: 미리보기)")
+    ap.add_argument("--parent", required=True, help="원본 공고의 원문 URL")
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--model", default=None)
+    a = ap.parse_args(argv)
+    with SessionLocal() as db:
+        parent = next((j for j in db.execute(select(Job)).scalars() if ss.canon(j.source_key) == ss.canon(a.parent)), None)
+        if parent is None:
+            raise SystemExit("원본 공고가 DB에 없습니다.")
+        text = (parent.raw or {}).get("원문 본문") or ""
+        if len(text) < 100:
+            raise SystemExit("원본 공고에 '원문 본문'이 없습니다. 먼저 본문을 채워 주세요.")
+        payload = build_payload(parent.source_key, text, ai_reader(a.model))
+        if not payload["roles"]:
+            print(json.dumps({"결과": "원문에서 검증된 직무가 없습니다", "roles": []}, ensure_ascii=False))
+            return 0
+        print(json.dumps(mr.import_roles(db, payload, a.apply), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
