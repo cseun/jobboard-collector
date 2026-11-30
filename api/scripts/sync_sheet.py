@@ -193,8 +193,9 @@ def _status(d: dict) -> str:
 
 
 def _due(d: dict) -> str:
+    from scripts.fix_deadline_text import clean_due_text   # 깨진 '11/26 1112448:00:00' 형식은 날짜만 남김
     due = d.get("due", "")
-    return _md(due) if _ISO.match(due) else (due or d.get("due_state", ""))
+    return _md(due) if _ISO.match(due) else (clean_due_text(due) or d.get("due_state", ""))
 
 
 def classify(title: str, company: str) -> dict:
