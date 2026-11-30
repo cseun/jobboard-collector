@@ -540,14 +540,24 @@ def apply_ai_fields(raw: dict, data: dict, ref: date) -> None:
 
 
 # ───────────────────────── 실행 ─────────────────────────
+def seed_to_p(seed: dict) -> dict:
+    """시드 한 건(공고 번호와 목록 정보) → 수집기 공고 모양. 검색 목록을 거치지 않고 이 공고만 상세·저장한다."""
+    return {"src": seed.get("src", "saramin"), "id": str(seed["id"]), "csn": seed.get("csn", ""),
+            "title": seed.get("title", ""), "company": seed.get("company", ""), "loc": seed.get("loc", ""),
+            "career": seed.get("career", ""), "edu": seed.get("edu", ""), "emp": seed.get("emp", ""),
+            "due_raw": seed.get("due_raw", ""), "day_kind": seed.get("day_kind", ""), "day": seed.get("day", ""),
+            "status": seed.get("status", "")}
+
+
 def run(keywords: list[str] | None = None, apply: bool = False, details: bool = False, ai_images: int = 0, email: str | None = None,
         fetch=None, ref: date | None = None, say=print, stop_known=STOP_KNOWN, max_pages=MAX_PAGES, ai_reader=None, record: bool = True,
         max_career: int = MAX_CAREER, exclude: list[str] | None = None, keep_grad: bool = False, sources: list[str] | None = None,
         judge: bool | None = None, judge_model: str = tj.JUDGE_MODEL, judge_max: int = JUDGE_MAX, judge_ask=None, watch: list[str] | None = None, watch_max: int = WATCH_MAX,
         max_new: int = 0, ai_text: int = 0, ai_text_reader=None, senior_ai: bool = True,
         only_keys: set[str] | None = None,
-        quality: bool = False) -> dict:
-    """한 번 실행. 끝나면(실패해도) 수집 기록(collect_runs)에 한 줄을 남깁니다."""
+        quality: bool = False, preset: list[dict] | None = None) -> dict:
+    """한 번 실행. 끝나면(실패해도) 수집 기록(collect_runs)에 한 줄을 남깁니다.
+    preset을 주면 검색 목록을 읽지 않고 그 공고들만 처리합니다(상세·저장 규칙은 같음)."""
     ref = ref or today_kst()
     if apply and quality and not details:
         raise ValueError("검증 저장에는 상세 조회(--details)가 필요합니다.")
@@ -575,7 +585,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
     out: dict = {}
     try:
         out = _run(keywords, apply, details, ai_images, email, counted, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
-                   (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, max_new, ai_text, ai_text_reader, senior_ai, only_keys)
+                   (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, max_new, ai_text, ai_text_reader, senior_ai, only_keys, preset)
         st["status"] = "차단으로 중단" if out.get("중단") else "완료"
         return out
     except Exception as e:
@@ -606,7 +616,7 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
 
 def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career=MAX_CAREER, exclude=None, keep_grad=False, sources=None,
          judge=False, judge_model=tj.JUDGE_MODEL, judge_max=JUDGE_MAX, judge_ask=None, watch=None, watch_max=WATCH_MAX, quality=False, max_new=0,
-         ai_text=0, ai_text_reader=None, senior_ai=True, only_keys=None) -> dict:
+         ai_text=0, ai_text_reader=None, senior_ai=True, only_keys=None, preset=None) -> dict:
     sources = sources or ["saramin"]
     with SessionLocal() as db:
         dropped = drop_cache(db)
@@ -616,20 +626,20 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
     skipped: dict = {}
     cr = {"per_keyword": [], "blocked": "", "new": [], "skipped": skipped}
     blocked_src: set[str] = set()
-    for name in sources:                     # 한 사이트가 막혀도 다른 사이트는 계속(막힌 사실은 기록에 남김)
+    for name in ([] if preset is not None else sources):   # 한 사이트가 막혀도 다른 사이트는 계속(막힌 사실은 기록에 남김)
         r_ = crawl(keywords, known, fetch, ref, stop_known, max_pages, say, skip=lambda p: skip_reason(p, max_career, exclude, keep_grad),
                    src=SOURCES[name], seen=seen, skipped=skipped)
         cr["per_keyword"] += r_["per_keyword"]
         if r_["blocked"]:
             blocked_src.add(name)
             cr["blocked"] = (cr["blocked"] + " / " if cr["blocked"] else "") + f"[{SOURCES[name].site}] {r_['blocked']}"
-    if watch and not cr["blocked"]:           # 관심 회사: 키워드 없는 공고도 최대 watch_max건
+    if watch and not cr["blocked"] and preset is None:           # 관심 회사: 키워드 없는 공고도 최대 watch_max건
         wr = watch_crawl(watch, known, fetch, ref, [x for x in sources if x not in blocked_src], seen, skipped,
                          lambda p: skip_reason(p, max_career, exclude, keep_grad), say, watch_max)
         if wr["blocked"]:
             cr["blocked"] = f"[관심기업] {wr['blocked']}"
         say(f"  [관심기업] 추가 {sum(wr['회사별'].values())}건 {wr['회사별']}")
-    cr["new"] = list(seen.values())
+    cr["new"] = list(preset) if preset is not None else list(seen.values())
     st["blocked"] = cr["blocked"]
     new = [p for p in cr["new"] if not only_keys or pkey(p) in only_keys]
     if max_new:
@@ -1099,6 +1109,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-pages", type=int, default=MAX_PAGES)
     ap.add_argument("--max-requests", type=int, default=MAX_REQUESTS)
     ap.add_argument("--max-new", type=int, default=0, help="이번 실행에서 상세·AI·저장 대상으로 삼을 새 공고 최대 수(0=제한 없음)")
+    ap.add_argument("--seed-file", help="JSON 파일: 검색 없이 이 공고들만 수집(공고 번호·회사·공고명·근무 위치·마감 등)")
     ap.add_argument("--only-keys", default="", help="쉼표로 구분한 사이트:번호 목록. 이 공고만 상세·AI·저장 대상")
     ap.add_argument("--no-senior-ai", action="store_true", help="책임·팀장급 추가 AI 판정을 끔")
     ap.add_argument("--sleep", type=float, nargs=2, default=(3.0, 5.0), metavar=("MIN", "MAX"), help="요청 사이 쉬는 초")
@@ -1118,6 +1129,11 @@ def main(argv=None) -> int:
     if bad:
         ap.error(f"모르는 사이트: {', '.join(bad)} (saramin · jobkorea · wanted · all)")
     kws = [k.strip() for k in a.keywords.split(",") if k.strip()] if a.keywords else load_keywords(Path(a.keywords_file) if a.keywords_file else None)
+    preset = None
+    if a.seed_file:
+        seeds = json.loads(Path(a.seed_file).read_text(encoding="utf-8"))
+        preset = [seed_to_p(x) for x in seeds]
+        kws = []
     f = Fetcher(sleep=tuple(a.sleep), max_requests=a.max_requests)
     saving = a.apply and not a.dry_run
     res = run(kws, apply=saving, details=a.details or saving, ai_images=a.ai_images, email=a.email, fetch=f.get,
@@ -1126,7 +1142,7 @@ def main(argv=None) -> int:
               watch=[] if a.no_watch else load_watch(Path(a.watch_file) if a.watch_file else None), watch_max=a.watch_max, max_new=a.max_new,
               ai_text=a.ai_text, senior_ai=not a.no_senior_ai,
               only_keys={x.strip() for x in a.only_keys.split(",") if x.strip()} or None,
-              exclude=[w.strip() for w in a.exclude_words.split(",") if w.strip()] if a.exclude_words else load_exclude(), quality=saving)
+              exclude=[w.strip() for w in a.exclude_words.split(",") if w.strip()] if a.exclude_words else load_exclude(), quality=saving, preset=preset)
     res["요청 수"] = f.n
     print(json.dumps({k: v for k, v in res.items() if k != "키워드별"}, ensure_ascii=False, indent=2))
     return 2 if res.get("중단") else 0
