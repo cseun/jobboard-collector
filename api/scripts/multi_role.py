@@ -43,7 +43,7 @@ def role_key(parent: str, title: str) -> str:
 
 def _lines(value) -> str:
     if isinstance(value, list):
-        return "\n".join("- " + str(x).strip() for x in value if str(x).strip())
+        return " / ".join(str(x).strip() for x in value if str(x).strip())
     return str(value or "").strip()
 
 

@@ -42,8 +42,8 @@ def test_split_creates_independent_jobs_and_keeps_parent(client):
         assert len(rows) == 3 and not _visible(rows[0])
         assert all(_visible(j) for j in rows[1:])
         assert rows[1].source_key != rows[2].source_key
-        assert rows[1].raw["필수"] == "- ROS 경험"
-        assert rows[2].raw["필수"] == "- PLC 개발"
+        assert rows[1].raw["필수"] == "ROS 경험"
+        assert rows[2].raw["필수"] == "PLC 개발"
         assert all(j.raw["원문 본문"] == "원본 OCR 본문" for j in rows[1:])
         assert all(j.first_seen == date(2026, 11, 24) for j in rows[1:])
         assert audit(rows)["total"] == 2

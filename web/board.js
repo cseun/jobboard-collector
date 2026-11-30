@@ -323,7 +323,7 @@ function vDomestic() {
   const list = base.filter(j => careerOk(j) && mineOk(j) && empOk(j) && salOk(j) && nearOkJ(j) && welOkJ(j) && eduOk(j) && selHas(catsOf(j), state.cat) && selHas(rolesOf(j), state.role));
   const MW = new Map(), MH = new Map(), MS2 = new Map();
   const pw = j => { if (!MW.has(j)) { const x = wantScore(j); MW.set(j, x ? x.pct : -1); } return MW.get(j); };
-  const ph = j => { if (!MH.has(j)) { const x = hireScore(j); MH.set(j, x && x.pct !== null ? x.pct : -1); } return MH.get(j); };
+  const ph = j => { if (!MH.has(j)) { const x = hireScore(j); MH.set(j, x && x.pct !== null ? x.pct + (x.prefPct || 0) / 1000 : -1); } return MH.get(j); };
   const pst = j => { if (!MS2.has(j)) MS2.set(j, stratOf(j)); return MS2.get(j); };
   const SO = { star: 0, dare: 1, safe: 2, skip: 3, fit: 0, gap: 1, unk: 5 };
   const sorts = { pf: ['🧭 지원 전략', (a, b) => SO[pst(a)] - SO[pst(b)] || (ph(b) + pw(b)) - (ph(a) + pw(a)) || byDue(a, b)], pfw: ['🙋 희망순', (a, b) => pw(b) - pw(a) || byDue(a, b)], pfh: ['🏢 요구 일치순', (a, b) => ph(b) - ph(a) || byDue(a, b)], due: ['마감순', byDue], fit: ['적합도순', (a, b) => b.score - a.score || byDue(a, b)], new: ['신규순', (a, b) => (b.isNew - a.isNew) || byDue(a, b)], posted: ['📅 등록일순', (a, b) => (b.posted ?? -1) - (a.posted ?? -1) || byDue(a, b)], seen: ['📥 최초 수집순', (a, b) => (b.seen ?? -1) - (a.seen ?? -1) || byDue(a, b)], sal: ['연봉순', (a, b) => b.avg - a.avg || byDue(a, b)] };
@@ -2057,20 +2057,20 @@ function condMet(c) {
 }
 function hireScore(j) {
   const q = reqOf(j); if (!q || !haveCount()) return null;
-  const T = PF.v.have.tech; let tot = 0, got = 0; const hit = [], miss = [], flag = [], unk = [];
+  const T = PF.v.have.tech; let tot = 0, got = 0, ptot = 0, pgot = 0; const hit = [], miss = [], flag = [], unk = [];
   q['필수']['기술'].forEach(g => { const alts = g.split('|'); tot += 2; const ok = alts.find(a => T[a]); if (ok) { got += 2; hit.push(ok); } else miss.push(alts.join(' 또는 ')); });
-  q['우대']['기술'].forEach(t => { tot += 1; if (T[t]) { got += 1; hit.push(t); } });
+  q['우대']['기술'].forEach(t => { ptot += 1; if (T[t]) { pgot += 1; hit.push(t); } });
   const ex = expCheck(j), noExp = c => !(ex && c === '관련 경험');
   if (ex) { tot += 2; if (ex.ok) { got += 2; hit.push(ex.txt); } else { miss.push(ex.txt); flag.push(ex.txt); } }
   q['필수']['조건'].filter(noExp).forEach(c => { const r = condMet(c); if (r === null) { unk.push(c); return; } tot += 2; if (r) { got += 2; hit.push(c); } else { miss.push(c); flag.push(c); } });
-  q['우대']['조건'].filter(noExp).forEach(c => { const r = condMet(c); if (r === null) return; tot += 1; if (r) { got += 1; hit.push(c); } });
-  if (!tot) return { pct: null, hit, miss, flag, unk };
-  return { pct: Math.round(got / tot * 100), hit, miss, flag, unk };
+  q['우대']['조건'].filter(noExp).forEach(c => { const r = condMet(c); if (r === null) return; ptot += 1; if (r) { pgot += 1; hit.push(c); } });
+  // 점수(pct)는 필수·경력만 반영. 우대(prefPct)는 같은 공고 안에서 더 높은 곳을 가려낼 때 쓴다.
+  return { pct: tot ? Math.round(got / tot * 100) : null, prefPct: ptot ? Math.round(pgot / ptot * 100) : null, hit, miss, flag, unk };
 }
 const STRAT = [['star', '⭐ 1순위 지원', '내가 원하고 회사 요구도 맞아요'], ['dare', '🚀 도전', '가고 싶지만 부족한 조건이 있어요 — 보완해서 지원'], ['safe', '🛡 붙기 쉬운 곳', '회사 요구는 맞지만 내 희망과는 거리가 있어요 — 면접 연습·경험용'], ['skip', '⏭ 나머지', '둘 다 낮아요'], ['fit', '🏢 요구 조건 잘 맞음', '원하는 직무·복지도 고르면 4칸 전략으로 나눠져요'], ['gap', '🏢 부족한 조건 있음', '원하는 직무·복지도 고르면 4칸 전략으로 나눠져요'], ['unk', '❔ 판단 정보 부족', '공고 요구 조건이 원문 이미지 등이라 아직 못 읽었어요']];
 function stratOf(j) { const w = wantScore(j), h = hireScore(j); if (!h || h.pct === null) return 'unk'; if (!w) return h.pct >= 60 ? 'fit' : 'gap'; const W = w.pct >= 60, Hh = h.pct >= 60; return W && Hh ? 'star' : W ? 'dare' : Hh ? 'safe' : 'skip'; }
 const pfPill = j => { const w = wantScore(j), h = hireScore(j), c = v => v >= 70 ? 'high' : v >= 45 ? 'mid' : '';
-  return (w ? `<span class="pill ${c(w.pct)}" title="내 희망 일치율: 🎯 내 기준의 내가 원하는 것 기준">🙋 ${w.pct}%</span>` : '') + (h && h.pct !== null ? `<span class="pill ${c(h.pct)}" title="요구 조건 일치율: 🎯 내 기준의 내가 가진 것 대비 공고 필수·우대 조건">🏢 ${h.pct}%</span>` : '') + (h && h.flag.length ? `<span class="pill bad" title="필수 조건 확인">❗자격 확인</span>` : ''); };
+  return (w ? `<span class="pill ${c(w.pct)}" title="내 희망 일치율: 🎯 내 기준의 내가 원하는 것 기준">🙋 ${w.pct}%</span>` : '') + (h && h.pct !== null ? `<span class="pill ${c(h.pct)}" title="요구 조건 일치율: 🎯 내 기준의 내가 가진 것 대비 공고 필수·우대 조건">🏢 ${h.pct}%${h.prefPct !== null ? ` / 우대 ${h.prefPct}%` : ''}</span>` : '') + (h && h.flag.length ? `<span class="pill bad" title="필수 조건 확인">❗자격 확인</span>` : ''); };
 const pfLine = j => { const w = wantScore(j), h = hireScore(j), q = reqOf(j); let o = '';
   if (w) o += `<dt>🙋 내 희망</dt><dd><b>${w.pct}%</b>${w.hit.length ? ` · ✅ ${esc(w.hit.join(' · '))}` : ''}${w.miss.length ? ` · ❌ ${esc(w.miss.join(' · '))}` : ''}</dd>`;
   if (h) o += `<dt>🏢 회사 요구</dt><dd>${h.pct !== null ? `<b>${h.pct}%</b>` : '판단 정보 부족'}${h.hit.length ? ` · ✅ ${esc(h.hit.join(' · '))}` : ''}${h.miss.length ? ` · ❌ ${esc(h.miss.join(' · '))}` : ''}${h.flag.length ? `<br><span class="pill bad">❗필수 조건 확인: ${esc(h.flag.join(' · '))}</span> <span class="note">원문에서 대체 조건(경력·수료 등)이 있는지 확인하세요</span>` : ''}${h.unk.length ? `<br><span class="note">내 조건을 안 적어 판단 못 함: ${esc(h.unk.join(' · '))}</span>` : ''}</dd>`;

@@ -46,7 +46,7 @@ def test_fill_only_blank_and_records_source(seeded, admin_client):
     assert r["skipped"]["우대"] == "이미 값이 있음" and r["skipped"]["기업명"] == "채울 수 없는 칸"
     with SessionLocal() as db:
         j = db.get(Job, jid)
-    assert j.raw["필수"] == "- C++ 3년\n- 리눅스" and j.raw["우대"] == "ROS2" and j.raw["등록일"] == "2026-11-20" and j.posted_date == date(2026, 11, 20)
+    assert j.raw["필수"] == "C++ 3년 / 리눅스" and j.raw["우대"] == "ROS2" and j.raw["등록일"] == "2026-11-20" and j.posted_date == date(2026, 11, 20)
     assert j.raw["채움 기록"]["필수"].startswith("내PC ") and j.company != "해킹"
     # 덮어쓰기는 명시했을 때만
     r = admin_client.post(f"/api/admin/jobs/{jid}/fill", json={"fields": {"우대": "Python"}, "overwrite": True}).json()

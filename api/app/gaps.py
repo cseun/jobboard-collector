@@ -51,7 +51,7 @@ def apply_fill(job, fields: dict, by: str = "pc", overwrite: bool = False, today
             skipped[k] = "채울 수 없는 칸"
             continue
         if isinstance(v, list):
-            v = "\n".join(f"- {x}" for x in v if str(x).strip())
+            v = " / ".join(str(x).strip() for x in v if str(x).strip())
         v = str(v if v is not None else "").strip()
         if not v or v in PLACEHOLDERS:
             skipped[k] = "빈 값"
