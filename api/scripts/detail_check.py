@@ -18,6 +18,7 @@ MARK = "상세 확인"
 MIN_BODY = 100
 MAX_TOKENS = 16000
 BATCH_MAX_TOKENS = 64000     # 여러 공고를 한 번에 보낼 때의 출력 상한
+USAGE = {"호출": 0, "입력 토큰": 0, "출력 토큰": 0}   # 실행 한 번의 AI 호출 수와 토큰 (비교 측정용)
 DEFAULT_BATCH = 3            # 한 번에 보내는 공고 수
 TITLE_PAT = re.compile(r"팀장|책임|수석|리드|파트장|실장|그룹장|매니저|Lead|Manager|연구원|선임|주임|사원|팀원", re.I)
 TARGET = ("로봇(제어·ROS·AMR·협동로봇), 제조·반도체·디스플레이 장비 SW, 머신비전·비전·영상처리·검사 SW, "
@@ -236,6 +237,7 @@ def ai_reader(model: str | None = None):
             key = _ai_key(db, None)
         text = f"{PROMPT.replace('{TECH_LIST}', ' / '.join(req_tech_terms()))}회사: {company}\n제목: {title}\n본문:\n{body[:6000]}"
         res = ai_mod._call("anthropic", key, model, [{"role": "user", "text": text}], [], MAX_TOKENS)
+        USAGE["호출"] += 1; USAGE["입력 토큰"] += res.get("in") or 0; USAGE["출력 토큰"] += res.get("out") or 0
         if res.get("truncated"):
             return {"__truncated": True}
         return ai_mod._parse_json(res["text"])
@@ -257,6 +259,7 @@ def ai_reader_batch(model: str | None = None):
                  "각 항목은 아래 형식 그대로이고 맨 앞에 \"번호\"를 공고 번호와 똑같이 넣으세요. 공고끼리 내용을 섞지 마세요.\n\n")
         body = "".join(f"=== 번호 {i} ===\n회사: {c}\n제목: {t}\n본문:\n{b[:6000]}\n\n" for i, c, t, b in items)
         res = ai_mod._call("anthropic", key, model, [{"role": "user", "text": head + body}], [], BATCH_MAX_TOKENS)
+        USAGE["호출"] += 1; USAGE["입력 토큰"] += res.get("in") or 0; USAGE["출력 토큰"] += res.get("out") or 0
         if res.get("truncated"):
             return {i: {"__truncated": True} for i, *_ in items}
         data = ai_mod._parse_json(res["text"])
@@ -401,8 +404,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     only = {int(x) for x in a.job_no.split(",") if x.strip()} if a.job_no else None
     with SessionLocal() as db:
-        print(json.dumps(run(db, a.max, a.apply, ai_reader(a.model), only_nos=only,
-                             reader_many=ai_reader_batch(a.model), batch=a.batch), ensure_ascii=False, indent=2))
+        result = run(db, a.max, a.apply, ai_reader(a.model), only_nos=only,
+                     reader_many=ai_reader_batch(a.model), batch=a.batch)
+        result["AI 사용"] = {**USAGE, "묶음 크기": a.batch, "공고당 입력 토큰": round(USAGE["입력 토큰"] / max(1, result.get("대상", 0)))}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 
