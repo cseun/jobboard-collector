@@ -352,7 +352,8 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
         from app.welfare import welfare_categories as _wc
         for r in roles:                                                   # 복지 문장 → 대표 항목(DB LIKE)
             r["benefits"] = _wc(db, " / ".join(str(x) for x in (r.get("benefits") or [])))
-        row = {"id": j.id, "회사": j.company, "제목": j.title[:40], "판정": v, "직무": [r["title"] for r in roles]}
+        row = {"id": j.id, "회사": j.company, "제목": j.title[:40], "판정": v, "직무": [r["title"] for r in roles],
+               "상세": [{"직무": r["title"], "업무": r["tasks"], "필수": r["required"], "우대": r["preferred"]} for r in roles]}
         out["결과"].append(row)
         if apply:
             raw = dict(j.raw or {})
