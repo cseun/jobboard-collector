@@ -30,3 +30,20 @@ def test_export_requires_token_and_returns_companies(client, monkeypatch):
 def test_export_disabled_without_token(client, monkeypatch):
     monkeypatch.delenv("EXPORT_TOKEN", raising=False)
     assert client.get("/api/export/companies", params={"since": "2026-12-01"}).status_code == 404
+
+
+def test_interview_review_unique_per_source_and_id(client):
+    from sqlalchemy.exc import IntegrityError
+    from app.models import InterviewReview
+    with SessionLocal() as db:
+        db.add(InterviewReview(source="saramin", source_id="1", company="가나", raw_text="원문", summary="요약",
+                               questions=["자기소개"], rating=4.5, result="합격"))
+        db.commit()
+        db.add(InterviewReview(source="saramin", source_id="1", company="가나"))
+        try:
+            db.commit()
+            assert False, "같은 (source, source_id)가 두 번 들어가면 안 됨"
+        except IntegrityError:
+            db.rollback()
+        db.add(InterviewReview(source="jobplanet", source_id="1", company="가나"))
+        db.commit()

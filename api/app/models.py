@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Sequence, String, Text, event
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Sequence, String, Text, UniqueConstraint, event
 from sqlalchemy.orm import Mapped, Session as OrmSession, mapped_column, with_loader_criteria
 
 from .db import Base, JSONType
@@ -91,6 +91,32 @@ class CollectCandidate(Base):
     detail_state: Mapped[str] = mapped_column(String(10), default="미진행")  # 상세 수집: 미진행 / 완료
     company_state: Mapped[str] = mapped_column(String(10), default="미진행")  # 회사 정보: 미진행 / 완료 / 미완료 / 해당없음 / 제외
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class InterviewReview(Base):
+    """면접 후기 한 건. 원문과 요약, 평점·반응·결과를 함께 보관한다(모의 면접 탭에서 질문 원문을 쓰기 위해).
+    같은 후기를 다시 받으면 (source, source_id)로 알아보고 새로 만들지 않는다."""
+    __tablename__ = "interview_reviews"
+    __table_args__ = (UniqueConstraint("source", "source_id", name="uq_interview_source_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(20), index=True)             # saramin 등
+    source_id: Mapped[str] = mapped_column(String(100), index=True)         # 사이트의 후기 번호
+    url: Mapped[str] = mapped_column(String(500), default="")
+    company: Mapped[str] = mapped_column(String(200), index=True)
+    csn: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+    job_category: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)  # 직무 분류(연구개발·IT 등)
+    career: Mapped[str | None] = mapped_column(String(50), nullable=True)   # 신입 / 경력
+    posted_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    result: Mapped[str | None] = mapped_column(String(20), nullable=True)   # 합격 / 불합격 / 대기 / 모름
+    difficulty: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    rating: Mapped[float | None] = mapped_column(Float, nullable=True)      # 사이트의 평점(있을 때)
+    reactions: Mapped[int | None] = mapped_column(Integer, nullable=True)   # 추천·공감 수(있을 때)
+    flow: Mapped[list | None] = mapped_column(JSONType, nullable=True)      # 전형 단계 순서
+    questions: Mapped[list | None] = mapped_column(JSONType, nullable=True) # 나온 질문
+    raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)       # 원문
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)        # 짧은 요약
+    extra: Mapped[dict | None] = mapped_column(JSONType, nullable=True)     # 사이트가 주는 그 밖의 칸
+    collected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class WelfareKeyword(Base):
