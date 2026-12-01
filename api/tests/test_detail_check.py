@@ -210,3 +210,17 @@ def test_batch_reader_parses_numbered_entries(monkeypatch):
     read_many = dc.ai_reader_batch("m")
     got = read_many([(7, "A", "t", "b"), (8, "B", "t", "b"), (9, "C", "t", "b")])
     assert got[7]["대상"] == "예" and got[8]["대상"] == "아니오" and got[9] is None
+
+
+def test_result_file_row_round_trips_to_ai_shape():
+    from scripts import detail_check as dc
+    row = {"원문 본문": "본문", "대상": "예", "신입또는팀원": "예", "고용형태": "정규직",
+           "요구": {"필수": {"기술": ["C++"], "조건": []}, "우대": {"기술": [], "조건": []}},
+           "직무 상세": [{"title": "임베디드 SW", "location": "구미", "career": "신입", "education": "",
+                        "tasks": ["개발"], "required": ["C++"], "preferred": [], "process": "서류", "benefits": [], "pay": ""}]}
+    data = dc.data_from_row(row)
+    assert data["대상"] == "예" and data["직무"][0]["직무명"] == "임베디드 SW"
+    assert data["요구"]["필수"] == ["C++"]
+    read = dc.reader_from_rows([row])
+    assert read("A", "t", "본문")["직무"][0]["담당 업무"] == ["개발"]
+    assert read("A", "t", "다른 본문") is None

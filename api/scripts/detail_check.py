@@ -244,6 +244,33 @@ def ai_reader(model: str | None = None):
     return read
 
 
+def data_from_row(row: dict) -> dict:
+    """결과 JSON 한 공고(row)를 AI 응답 모양으로 되돌린다. 저장 로직은 그대로 쓴다(AI 호출 없음)."""
+    roles = []
+    for r in row.get("직무 상세") or []:
+        roles.append({"직무명": r.get("title", ""), "근무 위치": r.get("location", ""), "신입·경력": r.get("career", ""),
+                      "학력 요건": r.get("education", ""), "담당 업무": r.get("tasks") or [], "필수": r.get("required") or [],
+                      "우대": r.get("preferred") or [], "전형 절차": r.get("process", ""), "복지": r.get("benefits") or [],
+                      "급여(공고)": r.get("pay", ""), "신입또는팀원": "예"})
+    req = row.get("요구") or {}
+    return {"대상": row.get("대상"), "신입또는팀원": row.get("신입또는팀원"), "고용형태": row.get("고용형태") or "모름",
+            "요구": {"필수": ((req.get("필수") or {}).get("기술") or []), "우대": ((req.get("우대") or {}).get("기술") or [])},
+            "직무": roles}
+
+
+def reader_from_rows(rows: list[dict]):
+    """결과 JSON을 원문 본문으로 찾아 주는 reader. 같은 본문이 없으면 None(재시도 대상으로 남음)."""
+    by_body = {}
+    for row in rows:
+        body = row.get("원문 본문") or ""
+        if body:
+            by_body[body] = data_from_row(row)
+
+    def read(company: str, title: str, body: str):
+        return by_body.get(body)
+    return read
+
+
 def ai_reader_batch(model: str | None = None):
     """여러 공고를 한 요청에 보내고, 공고 번호별 결과를 받는다. 반환: {공고 id: 결과 dict | {'__truncated': True} | None}"""
     from app.routers import ai as ai_mod
@@ -407,8 +434,22 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--job-no", help="이 공고 번호(쉼표 구분)만 확인. 예: 40,87")
     ap.add_argument("--batch", type=int, default=DEFAULT_BATCH, help="한 번의 AI 호출에 묶을 공고 수 (기본 3, 1이면 한 건씩)")
+    ap.add_argument("--from-file", help="이미 받은 결과 JSON을 AI 호출 없이 DB에 적용. 예: ~/apply_10.json")
     a = ap.parse_args(argv)
     only = {int(x) for x in a.job_no.split(",") if x.strip()} if a.job_no else None
+    if a.from_file:
+        # 결과 파일 적용: AI를 부르지 않고, 파일의 판단을 그대로 저장한다
+        with open(a.from_file, encoding="utf-8") as f:
+            rows = json.load(f)["결과"]
+        from sqlalchemy import select as _select
+        from app.models import Job as _Job
+        with SessionLocal() as db:
+            ids = [r["id"] for r in rows if r.get("id") is not None]
+            nos = {n for (n,) in db.execute(_select(_Job.job_no).where(_Job.id.in_(ids))) if n is not None}
+            result = run(db, len(rows), a.apply, reader_from_rows(rows), only_nos=nos, batch=1)
+        result["AI 사용"] = {"호출": 0, "입력 토큰": 0, "출력 토큰": 0, "출처": a.from_file}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     with SessionLocal() as db:
         result = run(db, a.max, a.apply, ai_reader(a.model), only_nos=only,
                      reader_many=ai_reader_batch(a.model), batch=a.batch)
