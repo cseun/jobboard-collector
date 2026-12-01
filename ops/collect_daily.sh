@@ -52,6 +52,25 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     echo "--- 지원 준비 요청 처리(최대 ${PREP_MAX:-3}건) ---"
     timeout 3600 docker compose exec -T api python -m scripts.prep_jobs --apply --max "${PREP_MAX:-3}" $EMAIL_OPT
   fi
+  if [ "${DEDUPE_MAX:-200}" != "0" ]; then
+    # 중복 정리: 삭제 전 백업 → 삭제 대상 수가 기준 이하일 때만 적용(삭제 표시만, 행은 남음). 기준 초과면 적용하지 않고 로그에 남김
+    BKDIR="${BACKUP_DIR:-$HOME/jobboard-backups}"; mkdir -p "$BKDIR"
+    BK="$BKDIR/jobboard_$(date +%Y%m%d_%H%M%S).sql.gz"
+    echo "--- 백업 ---"
+    if docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > "$BK"; then
+      ls -1t "$BKDIR"/jobboard_*.sql.gz 2>/dev/null | tail -n +8 | xargs -r rm -f    # 최근 7개만 보관
+      echo "백업: $BK"
+      N="$(docker compose exec -T api python -m scripts.dedupe_cross_site | python3 -c 'import json,sys; print(json.load(sys.stdin)["삭제 대상 수"])' 2>/dev/null || echo 0)"
+      echo "--- 중복 정리: 삭제 대상 ${N}건 (기준 ${DEDUPE_MAX:-200}건 이하일 때만 적용) ---"
+      if [ "$N" -gt 0 ] && [ "$N" -le "${DEDUPE_MAX:-200}" ]; then
+        docker compose exec -T api python -m scripts.dedupe_cross_site --apply
+      elif [ "$N" -gt "${DEDUPE_MAX:-200}" ]; then
+        echo "기준 초과: 적용하지 않음. 원인 확인 필요"
+      fi
+    else
+      echo "백업 실패: 중복 정리를 하지 않음"
+    fi
+  fi
   docker compose exec -T api python -m scripts.collect --report 2
 } >> "$LOG" 2>&1
 # 로그가 커지면 최근 3000줄만 남김
