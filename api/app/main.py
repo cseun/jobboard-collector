@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from . import config
 from .db import init_db
-from .routers import admin, ai, auth, docs, files, jobs, me
+from .routers import admin, ai, auth, docs, files, jobs, me, export
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -65,6 +65,7 @@ app.include_router(jobs.router)
 app.include_router(admin.router)
 app.include_router(docs.router)
 app.include_router(files.router)
+app.include_router(export.router)
 app.include_router(ai.router)
 
 if config.WEB_DIR:  # 개발용: 정적 파일도 같이 서빙(운영에서는 Caddy가 담당)
