@@ -419,7 +419,7 @@ def known_keys(db) -> set[str]:
 
 # ───────────────────────── 제목 판정(AI가 × 로 거른 공고 기억) ─────────────────────────
 DROP_COLL, DROP_ID, DROP_KEEP = "collector", "titleDrop", 20000   # 저장하지 않은 공고를 기억해 두면 내일 다시 묻지 않고 '아는 공고'로 셈
-JUDGE_MAX = 4000          # 한 번에 판정할 최대 공고 수(안전장치)
+JUDGE_MAX = 20000         # 한 번에 판정할 최대 공고 수(안전장치). 넘는 공고는 판정 없이 남으므로 넉넉히 둔다
 
 
 def drop_cache(db) -> dict:
@@ -603,7 +603,7 @@ def _two_phase(keywords, apply, details, ai_images, email, fetch, ref, say, stop
                 verdict = jrel[k]
                 state = 1 if verdict in ("○", "필") else 2
             else:
-                state, verdict = 1, ""
+                state, verdict = (0 if judged else 1), ""      # 판정하지 않은 공고는 '미진행'(0)으로 둔다
             items.append({"source_key": k, "url": SOURCES[p.get("src", "saramin")].view(p["id"]),
                           "payload": {kk: vv for kk, vv in p.items() if kk != "_senior"},
                           "verdict": verdict, "title": p["title"], "judge_state": state})

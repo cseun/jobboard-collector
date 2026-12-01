@@ -29,3 +29,9 @@ def test_only_pass_and_maybe_go_to_detail_and_resume():
     done = db.execute(select(CollectCandidate).where(CollectCandidate.source_key == "saramin:2")).scalar_one()
     assert done.judge_state == 3 and done.detail_state == "해당없음"
     assert clear_day(db, "2026-12-01") == 5
+
+
+def test_unjudged_candidates_stay_pending_and_never_go_to_detail():
+    db = _db()
+    add_candidates(db, "2026-12-02", [_item(0, 1), _item(1, 0), _item(2, 2)])
+    assert [c.source_key for c in pending_detail(db, "2026-12-02", 10)] == ["saramin:0", "saramin:2"]
