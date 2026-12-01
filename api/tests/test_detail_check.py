@@ -176,3 +176,37 @@ def test_old_rows_use_marker_when_state_is_empty():
     from types import SimpleNamespace
     from scripts import detail_check as dc
     assert dc.is_done(SimpleNamespace(raw={"상세 확인": "2026-11-30"}, fill_state=None)) is True
+
+
+def test_batch_stream_groups_and_falls_back():
+    from types import SimpleNamespace
+    from scripts import detail_check as dc
+    cands = [SimpleNamespace(id=i, company="A", title="t", raw={"원문 본문": "x" * 120}) for i in (1, 2, 3, 4)]
+    calls = []
+
+    def many(items):
+        calls.append([i for i, *_ in items])
+        return {i: ({"대상": "예"} if i != 3 else None) for i, *_ in items}
+
+    def single(company, title, body):
+        calls.append("single")
+        return {"대상": "아니오"}
+    got = [(j.id, d) for j, d in dc._stream(cands, single, many, 3)]
+    assert calls == [[1, 2, 3], "single"]
+    assert got[0] == (1, {"대상": "예"}) and got[2] == (3, None)
+    assert got[3] == (4, {"대상": "아니오"})
+
+
+def test_batch_reader_parses_numbered_entries(monkeypatch):
+    from scripts import detail_check as dc
+    import app.routers.ai as ai_mod
+    import app.db as app_db
+    monkeypatch.setattr(dc, "req_tech_terms", lambda: [])
+    monkeypatch.setattr(ai_mod, "_call", lambda *a, **k: {"text": "{}", "truncated": False})
+    monkeypatch.setattr(ai_mod, "_parse_json", lambda t: {"공고": [{"번호": "7", "대상": "예"}, {"번호": "8", "대상": "아니오"}]})
+    import scripts.collect as co
+    monkeypatch.setattr(co, "_ai_key", lambda db, email: "k")
+    monkeypatch.setattr(app_db, "SessionLocal", lambda: __import__("contextlib").nullcontext(object()))
+    read_many = dc.ai_reader_batch("m")
+    got = read_many([(7, "A", "t", "b"), (8, "B", "t", "b"), (9, "C", "t", "b")])
+    assert got[7]["대상"] == "예" and got[8]["대상"] == "아니오" and got[9] is None

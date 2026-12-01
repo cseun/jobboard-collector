@@ -17,6 +17,8 @@ from scripts import sync_sheet as ss
 MARK = "상세 확인"
 MIN_BODY = 100
 MAX_TOKENS = 16000
+BATCH_MAX_TOKENS = 64000     # 여러 공고를 한 번에 보낼 때의 출력 상한
+DEFAULT_BATCH = 3            # 한 번에 보내는 공고 수
 TITLE_PAT = re.compile(r"팀장|책임|수석|리드|파트장|실장|그룹장|매니저|Lead|Manager|연구원|선임|주임|사원|팀원", re.I)
 TARGET = ("로봇(제어·ROS·AMR·협동로봇), 제조·반도체·디스플레이 장비 SW, 머신비전·비전·영상처리·검사 SW, "
           "스마트팩토리·공장자동화(PLC·MES), 임베디드·펌웨어, AI·LLM·AX 개발, SW 테스트·검증(QA), 자율주행")
@@ -240,6 +242,46 @@ def ai_reader(model: str | None = None):
     return read
 
 
+def ai_reader_batch(model: str | None = None):
+    """여러 공고를 한 요청에 보내고, 공고 번호별 결과를 받는다. 반환: {공고 id: 결과 dict | {'__truncated': True} | None}"""
+    from app.routers import ai as ai_mod
+    from app.db import SessionLocal
+    from scripts.collect import TEXT_AI_MODEL, _ai_key
+    model = model or TEXT_AI_MODEL
+
+    def read_many(items: list[tuple[int, str, str, str]]) -> dict:
+        with SessionLocal() as db:
+            key = _ai_key(db, None)
+        head = PROMPT.replace("{TECH_LIST}", " / ".join(req_tech_terms()))
+        head += ("여러 공고를 한 번에 보냅니다. 각 공고를 따로 판단해서 {\"공고\": [ ... ]} 객체 하나로만 답하세요. "
+                 "각 항목은 아래 형식 그대로이고 맨 앞에 \"번호\"를 공고 번호와 똑같이 넣으세요. 공고끼리 내용을 섞지 마세요.\n\n")
+        body = "".join(f"=== 번호 {i} ===\n회사: {c}\n제목: {t}\n본문:\n{b[:6000]}\n\n" for i, c, t, b in items)
+        res = ai_mod._call("anthropic", key, model, [{"role": "user", "text": head + body}], [], BATCH_MAX_TOKENS)
+        if res.get("truncated"):
+            return {i: {"__truncated": True} for i, *_ in items}
+        data = ai_mod._parse_json(res["text"])
+        got = {}
+        for entry in (data.get("공고") if isinstance(data, dict) else None) or []:
+            if isinstance(entry, dict) and str(entry.get("번호", "")).strip().isdigit():
+                got[int(entry["번호"])] = entry
+        return {i: got.get(i) for i, *_ in items}
+    return read_many
+
+
+def _stream(cands, reader, reader_many, batch: int):
+    """후보를 batch 건씩 묶어 (공고, 결과)를 차례로 낸다. reader_many가 없거나 1건이면 한 건씩 호출."""
+    size = max(1, batch)
+    for k in range(0, len(cands), size):
+        chunk = cands[k:k + size]
+        if reader_many and len(chunk) > 1:
+            got = reader_many([(j.id, j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "") for j in chunk])
+            for j in chunk:
+                yield j, got.get(j.id)
+        else:
+            for j in chunk:
+                yield j, reader(j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "")
+
+
 POOL_TITLE = re.compile(r"인재\s*pool|인재\s*풀|상시\s*인재", re.I)
 
 
@@ -259,7 +301,8 @@ def pool_rename(title: str, roles: list[dict]) -> str | None:
     return None
 
 
-def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos: set[int] | None = None) -> dict:
+def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos: set[int] | None = None,
+        reader_many=None, batch: int = 1) -> dict:
     from sqlalchemy import select
     from app.alerts import add_alert
     from app.models import Job
@@ -280,9 +323,8 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
                 mark_done(j, "본문 없음 (재시도 안 함)")
                 out["본문 없음 완료"] = out.get("본문 없음 완료", 0) + 1
         db.commit()
-    for j in candidates(jobs, limit, only_nos):
+    for j, data in _stream(candidates(jobs, limit, only_nos), reader, reader_many, batch):
         out["대상"] += 1
-        data = reader(j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "")
         if isinstance(data, dict) and data.get("__truncated"):
             out["잘림"] += 1
             if apply:
@@ -355,10 +397,12 @@ def main(argv=None) -> int:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--model", default=None)
     ap.add_argument("--job-no", help="이 공고 번호(쉼표 구분)만 확인. 예: 40,87")
+    ap.add_argument("--batch", type=int, default=DEFAULT_BATCH, help="한 번의 AI 호출에 묶을 공고 수 (기본 3, 1이면 한 건씩)")
     a = ap.parse_args(argv)
     only = {int(x) for x in a.job_no.split(",") if x.strip()} if a.job_no else None
     with SessionLocal() as db:
-        print(json.dumps(run(db, a.max, a.apply, ai_reader(a.model), only_nos=only), ensure_ascii=False, indent=2))
+        print(json.dumps(run(db, a.max, a.apply, ai_reader(a.model), only_nos=only,
+                             reader_many=ai_reader_batch(a.model), batch=a.batch), ensure_ascii=False, indent=2))
     return 0
 
 
