@@ -18,7 +18,7 @@ MARK = "상세 확인"
 MIN_BODY = 100
 MAX_TOKENS = 16000
 BATCH_MAX_TOKENS = 64000     # 여러 공고를 한 번에 보낼 때의 출력 상한
-USAGE = {"호출": 0, "입력 토큰": 0, "출력 토큰": 0}   # 실행 한 번의 AI 호출 수와 토큰 (비교 측정용)
+USAGE = {"호출": 0, "입력 토큰": 0, "출력 토큰": 0, "누락": 0}   # 실행 한 번의 AI 호출 수와 토큰 (비교 측정용)
 DEFAULT_BATCH = 3            # 한 번에 보내는 공고 수
 TITLE_PAT = re.compile(r"팀장|책임|수석|리드|파트장|실장|그룹장|매니저|Lead|Manager|연구원|선임|주임|사원|팀원", re.I)
 TARGET = ("로봇(제어·ROS·AMR·협동로봇), 제조·반도체·디스플레이 장비 SW, 머신비전·비전·영상처리·검사 SW, "
@@ -267,6 +267,8 @@ def ai_reader_batch(model: str | None = None):
         for entry in (data.get("공고") if isinstance(data, dict) else None) or []:
             if isinstance(entry, dict) and str(entry.get("번호", "")).strip().isdigit():
                 got[int(entry["번호"])] = entry
+        missing = [i for i, *_ in items if got.get(i) is None]
+        USAGE["누락"] += len(missing)                      # 묶음 응답에서 번호가 빠진 공고 수 (검증용)
         return {i: got.get(i) for i, *_ in items}
     return read_many
 
