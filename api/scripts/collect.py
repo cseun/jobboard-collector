@@ -554,6 +554,109 @@ def seed_to_p(seed: dict) -> dict:
             "status": seed.get("status", "")}
 
 
+def _merge_out(total: dict, part: dict) -> None:
+    """상세 단계 묶음마다 나온 결과를 한 결과로 합친다(숫자는 더하고, 목록은 잇고, 글은 처음 값을 둔다)."""
+    for k, v in (part or {}).items():
+        cur = total.get(k)
+        if isinstance(v, bool):
+            total[k] = bool(cur) or v if cur is not None else v
+        elif isinstance(v, (int, float)) and isinstance(cur, (int, float)) and not isinstance(cur, bool):
+            total[k] = cur + v
+        elif isinstance(v, dict):
+            d = dict(cur) if isinstance(cur, dict) else {}
+            for kk, vv in v.items():
+                if isinstance(vv, (int, float)) and isinstance(d.get(kk), (int, float)):
+                    d[kk] = d[kk] + vv
+                else:
+                    d.setdefault(kk, vv)
+            total[k] = d
+        elif isinstance(v, list):
+            total[k] = (list(cur) if isinstance(cur, list) else []) + v
+        elif cur in (None, "", 0):
+            total[k] = v
+
+
+def _two_phase(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
+               judge_flag, judge_model, judge_max, judge_ask, watch, watch_max, quality, senior_ai) -> dict:
+    """1단계: 검색·제목 판정 → 후보 테이블(같은 날짜가 있으면 건너뜀). 2단계: 합격·애매 후보를 10건씩 상세 읽기·회사 정보·저장."""
+    from app.candidates import add_candidates, count_day, mark_detail, pending_detail
+    from app.models import CollectCandidate
+    day = ref.isoformat()
+    with SessionLocal() as db:
+        existing = count_day(db, day)
+    summary = {"mode": "저장함", "후보 날짜": day, "이어서 진행": existing > 0}
+    if existing == 0:
+        p1 = _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
+                  judge=judge_flag, judge_model=judge_model, judge_max=judge_max, judge_ask=judge_ask, watch=watch, watch_max=watch_max,
+                  quality=quality, max_new=0, ai_text=0, ai_text_reader=None, senior_ai=senior_ai, only_keys=None, preset=None, stop_after_judge=True)
+        if p1.get("cr_blocked"):                  # 검색이 막혀 목록이 불완전하면 후보로 남기지 않는다(다음에 처음부터)
+            summary["중단"] = p1["cr_blocked"]
+            return summary
+        pre, jrel, jdrops = p1["pre"], p1["jrel"], p1["jdrops"]
+        judged = bool(jrel) or bool(jdrops)
+        items = []
+        for p in pre:
+            k = pkey(p)
+            if k in jdrops:
+                state, verdict = 3, "×"
+            elif judged and k in jrel:
+                verdict = jrel[k]
+                state = 1 if verdict in ("○", "필") else 2
+            else:
+                state, verdict = 1, ""
+            items.append({"source_key": k, "url": SOURCES[p.get("src", "saramin")].view(p["id"]),
+                          "payload": {kk: vv for kk, vv in p.items() if kk != "_senior"},
+                          "verdict": verdict, "title": p["title"], "judge_state": state})
+        with SessionLocal() as db:
+            summary["후보 저장"] = add_candidates(db, day, items)
+            if apply and jdrops:
+                save_drop(db, jdrops, ref)
+            db.commit()
+        summary["공고 수집 결과"] = {"1 합격": sum(1 for i in items if i["judge_state"] == 1),
+                                  "2 애매": sum(1 for i in items if i["judge_state"] == 2),
+                                  "3 불합격": sum(1 for i in items if i["judge_state"] == 3)}
+    total_detail, total_saved = 0, 0
+    merged: dict = {}
+    if existing == 0:                       # 검색을 한 실행이면 검색 통계를 결과에 남긴다
+        merged.update({"키워드별": p1.get("키워드별", []), "키워드": p1.get("키워드", len(keywords)),
+                       "새 공고(중복 뺀)": p1.get("새 공고(중복 뺀)", 0)})
+    while True:
+        with SessionLocal() as db:
+            rows = pending_detail(db, day, 10)
+            if not rows:
+                break
+            ids = [r.id for r in rows]
+            preset = [dict(r.payload) for r in rows]
+        p2 = _run([], apply, True, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
+                  judge=False, judge_model=judge_model, judge_max=judge_max, judge_ask=judge_ask, watch=[], watch_max=watch_max,
+                  quality=quality, max_new=0, ai_text=0, ai_text_reader=None, senior_ai=senior_ai, only_keys=None, preset=preset)
+        _merge_out(merged, p2)
+        if p2.get("중단"):
+            summary["중단"] = p2["중단"]
+            break
+        with SessionLocal() as db:
+            rows = [db.get(CollectCandidate, i) for i in ids]
+            by_key = {ss.canon(j.source_key): j for j in db.execute(select(Job).execution_options(include_deleted=True)).scalars()}
+            states = {}
+            for r in rows:
+                j = by_key.get(r.source_key)
+                if not (r.payload or {}).get("csn"):
+                    states[r.id] = "해당없음"
+                elif j is None:
+                    states[r.id] = "제외"          # 품질 검사에서 빠져 저장되지 않음
+                elif (j.raw or {}).get("회사 정보"):
+                    states[r.id] = "완료"
+                else:
+                    states[r.id] = "미완료"
+            mark_detail(db, rows, states)
+        total_detail += len(ids)
+        total_saved += int(p2.get("저장한 새 공고") or 0)
+    summary["상세 처리"] = total_detail
+    summary["저장한 새 공고"] = total_saved
+    merged.update(summary)
+    return merged
+
+
 def run(keywords: list[str] | None = None, apply: bool = False, details: bool = False, ai_images: int = 0, email: str | None = None,
         fetch=None, ref: date | None = None, say=print, stop_known=STOP_KNOWN, max_pages=MAX_PAGES, ai_reader=None, record: bool = True,
         max_career: int = MAX_CAREER, exclude: list[str] | None = None, keep_grad: bool = False, sources: list[str] | None = None,
@@ -611,7 +714,12 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
     st = {"status": "오류", "blocked": "", "notes": []}
     out: dict = {}
     try:
-        out = _run(keywords, apply, details, ai_images, email, counted, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
+        two_phase = apply and details and preset is None and not max_new and not ai_images and not ai_text and not only_keys
+        if two_phase:
+            out = _two_phase(keywords, apply, details, ai_images, email, counted, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
+                             (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, senior_ai)
+        else:
+          out = _run(keywords, apply, details, ai_images, email, counted, ref, say, stop_known, max_pages, ai_reader, st, max_career, exclude, keep_grad, sources,
                    (apply if judge is None else judge), judge_model, judge_max, judge_ask, watch, watch_max, quality, max_new, ai_text, ai_text_reader, senior_ai, only_keys, preset)
         st["status"] = "차단으로 중단" if out.get("중단") else "완료"
         return out
@@ -646,7 +754,7 @@ PROGRESS_CB = None   # run()이 설정: (완료 수, 전체 수)를 받아 실�
 
 def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career=MAX_CAREER, exclude=None, keep_grad=False, sources=None,
          judge=False, judge_model=tj.JUDGE_MODEL, judge_max=JUDGE_MAX, judge_ask=None, watch=None, watch_max=WATCH_MAX, quality=False, max_new=0,
-         ai_text=0, ai_text_reader=None, senior_ai=True, only_keys=None, preset=None) -> dict:
+         ai_text=0, ai_text_reader=None, senior_ai=True, only_keys=None, preset=None, stop_after_judge=False) -> dict:
     sources = sources or ["saramin"]
     with SessionLocal() as db:
         dropped = drop_cache(db)
@@ -674,6 +782,7 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
     new = [p for p in cr["new"] if not only_keys or pkey(p) in only_keys]
     if max_new:
         new = new[:max_new]
+    pre_judge = list(new)                   # 판정 전 목록(후보 저장용)
     jinfo, jrel, jdrops, jnotes = None, {}, {}, []
     if judge and new:                       # 제목으로 ○/△/× 판정 → ×는 저장하지 않음(저장할 때만 기억해 둠)
         try:
@@ -684,6 +793,9 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
         except Exception as e:              # 판정을 못 해도 수집은 계속(전부 남김)
             jnotes.append(f"제목 판정 못 함(전부 남김): {e}"[:200])
             say("  [제목 판정] 못 함 — " + jnotes[-1])
+    if stop_after_judge:                    # 공고 수집(검색·판정)까지만: 후보 테이블에 옮기도록 돌려준다
+        return {"cr_blocked": cr["blocked"], "pre": pre_judge, "jrel": jrel, "jdrops": jdrops, "jinfo": jinfo,
+                "키워드별": cr["per_keyword"], "키워드": len(keywords), "새 공고(중복 뺀)": len(pre_judge)}
     senior_words = load_senior()
     for p in new:
         p["_senior"] = bool(senior_hit(p, senior_words))

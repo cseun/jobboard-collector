@@ -74,16 +74,18 @@ def _hide_deleted_jobs(state):
 
 
 class CollectCandidate(Base):
-    """수집 후보: 검색·제목 판정까지 끝낸 공고를 상세 읽기 전에 남겨 둔다(중간에 멈춰도 다시 하지 않도록).
-    jobs(보드에 보이는 공고)와 따로 둔다. 같은 날짜 후보는 저장이 끝나면 지운다."""
+    """수집 후보(하루치). 공고 수집(판정) → 상세 수집 → 회사 정보 순서로 상태를 남긴다. jobs와 따로 둔다."""
     __tablename__ = "collect_candidates"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_day: Mapped[str] = mapped_column(String(10), index=True)
     source_key: Mapped[str] = mapped_column(String(200), index=True)
-    payload: Mapped[dict] = mapped_column(JSONType)          # 검색 목록 정보(수집기 공고 모양)
-    verdict: Mapped[str | None] = mapped_column(String(4), nullable=True)   # ○ △ × 필
-    title: Mapped[str | None] = mapped_column(Text, nullable=True)           # 판정 후 정리된 공고명
-    status: Mapped[str] = mapped_column(String(10), default="대기", index=True)  # 대기 / 완료 / 제외
+    url: Mapped[str] = mapped_column(String(300), default="")
+    payload: Mapped[dict] = mapped_column(JSONType)                     # 검색 목록 정보(수집기 공고 모양)
+    verdict: Mapped[str | None] = mapped_column(String(4), nullable=True)  # ○ △ × 필(판정 기호)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    judge_state: Mapped[int] = mapped_column(Integer, default=0)         # 공고 수집: 0 미진행, 1 합격, 2 애매, 3 불합격
+    detail_state: Mapped[str] = mapped_column(String(10), default="미진행")  # 상세 수집: 미진행 / 완료
+    company_state: Mapped[str] = mapped_column(String(10), default="미진행")  # 회사 정보: 미진행 / 완료 / 미완료 / 해당없음 / 제외
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
