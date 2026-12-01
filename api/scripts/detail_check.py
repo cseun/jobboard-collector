@@ -19,7 +19,7 @@ MIN_BODY = 100
 MAX_TOKENS = 16000
 BATCH_MAX_TOKENS = 128000    # 여러 공고를 한 번에 보낼 때의 출력 상한
 USAGE = {"호출": 0, "입력 토큰": 0, "출력 토큰": 0, "누락": 0}   # 실행 한 번의 AI 호출 수와 토큰 (비교 측정용)
-DEFAULT_BATCH = 3            # 한 번에 보내는 공고 수
+DEFAULT_BATCH = 5            # 한 번에 보내는 공고 수
 TITLE_PAT = re.compile(r"팀장|책임|수석|리드|파트장|실장|그룹장|매니저|Lead|Manager|연구원|선임|주임|사원|팀원", re.I)
 TARGET = ("로봇(제어·ROS·AMR·협동로봇), 제조·반도체·디스플레이 장비 SW, 머신비전·비전·영상처리·검사 SW, "
           "스마트팩토리·공장자동화(PLC·MES), 임베디드·펌웨어, AI·LLM·AX 개발, SW 테스트·검증(QA), 자율주행")
