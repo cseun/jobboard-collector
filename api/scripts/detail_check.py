@@ -17,7 +17,7 @@ from scripts import sync_sheet as ss
 MARK = "상세 확인"
 MIN_BODY = 100
 MAX_TOKENS = 16000
-BATCH_MAX_TOKENS = 64000     # 여러 공고를 한 번에 보낼 때의 출력 상한
+BATCH_MAX_TOKENS = 128000    # 여러 공고를 한 번에 보낼 때의 출력 상한
 USAGE = {"호출": 0, "입력 토큰": 0, "출력 토큰": 0, "누락": 0}   # 실행 한 번의 AI 호출 수와 토큰 (비교 측정용)
 DEFAULT_BATCH = 3            # 한 번에 보내는 공고 수
 TITLE_PAT = re.compile(r"팀장|책임|수석|리드|파트장|실장|그룹장|매니저|Lead|Manager|연구원|선임|주임|사원|팀원", re.I)
