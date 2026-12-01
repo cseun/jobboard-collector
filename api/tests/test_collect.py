@@ -410,7 +410,7 @@ def test_apply_judge_keeps_watch_company_x_as_triangle():
     ask = lambda *a, **k: None
     import json
 
-    def fake_judge(target, key, model, ask=None):
+    def fake_judge(target, key, model, ask=None, **_kw):
         return {"result": [{"v": "×", "w": "직무 불명"}, {"v": "×", "w": "직무 불명"}], "failed": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
     orig = co.tj.judge
     co.tj.judge = fake_judge
@@ -445,7 +445,7 @@ def test_run_with_watch_saves_company_posting_with_mark(client):
 def test_watch_company_clear_non_sw_title_is_still_dropped():
     new = [{**_it(1), "_watch": "셀트리온"}, {**_it(2, title="뷰티 마케터"), "_watch": "셀트리온"}]
 
-    def fake_judge(target, key, model, ask=None):
+    def fake_judge(target, key, model, ask=None, **_kw):
         return {"result": [{"v": "×", "w": "부문 불명확한 수시채용"}, {"v": "×", "w": "퍼포먼스 마케터, SW 무관"}], "failed": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
     orig = co.tj.judge
     co.tj.judge = fake_judge

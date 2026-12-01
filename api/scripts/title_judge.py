@@ -160,7 +160,7 @@ def _verdict(v) -> str:
     return _MAP.get(str(v or "").strip()[:1], "△")
 
 
-def judge(items: list[dict], key: str, model: str = JUDGE_MODEL, ask=None, batch: int = BATCH) -> dict:
+def judge(items: list[dict], key: str, model: str = JUDGE_MODEL, ask=None, batch: int = BATCH, on_batch=None) -> dict:
     """items 각각에 대해 {"v": ○/△/×, "w": 이유} 를 돌려줍니다. 반환: {"result": [..items와 같은 순서..], "tokens_in", "tokens_out", "cost_usd", "failed": 실패한 묶음 수}"""
     from app.routers import ai as ai_mod
     from scripts.test_image_read import estimate_cost
@@ -172,6 +172,8 @@ def judge(items: list[dict], key: str, model: str = JUDGE_MODEL, ask=None, batch
     why = ""
     for s in range(0, len(items), batch):
         chunk = items[s:s + batch]
+        if on_batch:
+            on_batch(s, len(items))
         try:
             res = ask(build_prompt(chunk))
             if res.get("truncated"):

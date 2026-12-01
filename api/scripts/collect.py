@@ -448,7 +448,8 @@ def pkey(p: dict) -> str:
 def apply_judge(new: list[dict], skipped: dict, key: str, model: str = tj.JUDGE_MODEL, max_n: int = JUDGE_MAX, ask=None) -> tuple[list[dict], dict, dict, dict]:
     """새 공고를 제목으로 판정해 ×를 걸러냄. 반환: (남은 새 공고, {키: ○/△}, {키: ×이유}, 요약). 실패하면 남김(△)."""
     target = new[:max_n]
-    res = tj.judge(target, key, model, ask=ask)
+    extra = {"on_batch": (lambda d, t: PROGRESS_CB("제목 판정", d, t))} if PROGRESS_CB else {}
+    res = tj.judge(target, key, model, ask=ask, **extra)
     keep, rel, drops, ex = [], {}, {}, {"×": [], "△": []}
     for p, r in zip(target, res["result"]):
         k = pkey(p)
@@ -573,6 +574,9 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
 
     def counted(url):                       # 사이트로 나간 요청을 목록/상세로 나눠 셉니다(실패한 요청도 셈)
         cnt["detail" if ("view-detail" in url or "/jobs/relay/view?" in url or "company-info/view?" in url or "/api/v4/jobs/" in url or "/Recruit/GI_Read/" in url) else "list"] += 1
+        total_req = cnt["list"] + cnt["detail"]
+        if PROGRESS_CB and total_req % 10 == 0:          # 검색·상세 요청 10건마다 살아 있음을 기록
+            PROGRESS_CB("요청", total_req, None)
         return fetch(url)
 
     run_id = None
@@ -587,13 +591,19 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
             run_id = rec.id
     global PROGRESS_CB
     if run_id is not None:
-        def _cb(done, total, _rid=run_id):
-            pct = round(done / total * 100) if total else 100
+        def _cb(stage, done, total, _rid=run_id):
+            from datetime import datetime as _dt
+            now = _dt.now().strftime("%H:%M:%S")
+            if total:
+                pct = round(done / total * 100) if total else 100
+                text = f"실행 중 · {stage} {done}/{total} ({pct}%) · 갱신 {now}"
+            else:
+                text = f"실행 중 · {stage} {done} · 갱신 {now}"
             try:
                 with SessionLocal() as _db:
                     _r = _db.get(CollectRun, _rid)
                     if _r is not None:
-                        _r.status = f"실행 중 · 상세 {done}/{total} ({pct}%)"
+                        _r.status = text
                         _db.commit()
             except Exception:
                 pass
@@ -836,8 +846,8 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             approved, rejected = [], Counter()
             total_detail = len(new)
             for n_done, (p, d) in enumerate(zip(new, rows), 1):
-                if PROGRESS_CB and (n_done == 1 or n_done % 20 == 0 or n_done == total_detail):
-                    PROGRESS_CB(n_done, total_detail)
+                if PROGRESS_CB and (n_done == 1 or n_done % 10 == 0 or n_done == total_detail):
+                    PROGRESS_CB("상세 읽기", n_done, total_detail)
                 info = d.get("_detail")
                 csn = p.get("csn")
                 src = p.get("src", "saramin")
