@@ -62,6 +62,10 @@ class Job(Base):
     job_no: Mapped[int | None] = mapped_column(Integer, Sequence("jobs_job_no_seq"), unique=True, index=True, nullable=True)
     # 삭제 표시. 값이 있으면 삭제된 공고로 보고 보드·조회에서 숨깁니다(행은 남김).
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    # 항목 채우기(상세 확인) 완료 상태. 없음(None)이면 옛 공고이므로 raw의 '상세 확인' 표시로 판단합니다.
+    fill_state: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)   # 미완료 / 완료
+    fill_attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)                # 시도 횟수
+    fill_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)              # 완료 사유 (예: 원문에 항목 없음)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 

@@ -142,6 +142,31 @@ def inherit_common(roles: list[dict], data: dict, body: str) -> list[dict]:
     return out
 
 
+MAX_ATTEMPTS = 2     # 같은 공고의 항목 채우기 시도 상한 (잘림·응답 실패 시 재시도)
+
+
+def is_done(j) -> bool:
+    """항목 채우기가 끝난 공고인가. 옛 공고(fill_state가 비어 있음)는 raw의 '상세 확인' 표시로 본다."""
+    if getattr(j, "fill_state", None):
+        return j.fill_state == "완료"
+    return bool((j.raw or {}).get(MARK))
+
+
+def mark_done(j, reason: str = "") -> None:
+    j.fill_state = "완료"
+    j.fill_reason = (reason or "")[:200] or None
+
+
+def mark_retry(j, reason: str) -> None:
+    """시도 횟수를 올린다. 상한에 닿으면 완료(사유 기록)로 바꾼다."""
+    j.fill_attempts = (j.fill_attempts or 0) + 1
+    if j.fill_attempts >= MAX_ATTEMPTS:
+        mark_done(j, f"{reason} (재시도 {j.fill_attempts}회 후 중단)")
+    else:
+        j.fill_state = "미완료"
+        j.fill_reason = reason[:200]
+
+
 def candidates(jobs, limit: int, only_nos: set[int] | None = None):
     from app.gaps import is_active
     out = []
@@ -149,10 +174,12 @@ def candidates(jobs, limit: int, only_nos: set[int] | None = None):
         raw = j.raw or {}
         if only_nos is not None and j.job_no not in only_nos:
             continue
-        if not is_active(j) or raw.get(MARK) or raw.get("합본 공고 표시"):
+        if not is_active(j) or raw.get("합본 공고 표시") or is_done(j):
+            continue
+        if (getattr(j, "fill_attempts", None) or 0) >= MAX_ATTEMPTS:
             continue
         if len(raw.get("원문 본문") or "") < MIN_BODY:
-            continue
+            continue   # 본문 없는 공고는 재시도하지 않는다 (run에서 완료 처리)
         out.append(j)   # 제목 ○도 본문에서 직무 분할을 확인한다
     return out[:limit]
 
@@ -236,12 +263,23 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
     from sqlalchemy import select
     from app.alerts import add_alert
     from app.models import Job
+    from app.gaps import is_active
     from scripts.title_judge import tag_relevance
     today = today or date.today()
     jobs = list(db.execute(select(Job)).scalars())
     out = {"mode": "저장함" if apply else "미리보기", "대상": 0, "○": 0, "×": 0, "△ 유지": 0, "잘림": 0, "직무 나눔": 0, "Pool 원본 삭제": 0, "결과": []}
     from scripts.cleanup_excluded import user_text, is_referenced
     user_data = user_text(db) if apply else ""
+    if apply and only_nos is None:
+        # 본문이 없는 공고는 사이트에서 다시 받지 않고 완료 처리(사유 기록). 이미지 공고는 이미지 경로가 맡으므로 제외
+        for j in jobs:
+            raw = j.raw or {}
+            if is_done(j) or not is_active(j) or raw.get("합본 공고 표시") or raw.get("이미지 공고"):
+                continue
+            if len(raw.get("원문 본문") or "") < MIN_BODY:
+                mark_done(j, "본문 없음 (재시도 안 함)")
+                out["본문 없음 완료"] = out.get("본문 없음 완료", 0) + 1
+        db.commit()
     for j in candidates(jobs, limit, only_nos):
         out["대상"] += 1
         data = reader(j.company or "", j.title or "", (j.raw or {}).get("원문 본문") or "")
@@ -249,10 +287,14 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
             out["잘림"] += 1
             if apply:
                 add_alert(db, "출력 잘림", f"{j.company} · {j.title[:40]}", f"id {j.id}: 상세 확인 출력이 잘렸습니다. 직접 확인하세요.", today)
-                raw = dict(j.raw or {}); raw[MARK] = today.isoformat(); j.raw = raw
+                mark_retry(j, "AI 출력 잘림")
+                db.commit()
             continue
         if not isinstance(data, dict):
             out["△ 유지"] += 1
+            if apply:
+                mark_retry(j, "AI 응답 없음")
+                db.commit()
             continue
         v = verdict(data)
         out["○" if v == "○" else "×" if v == "×" else "△ 유지"] += 1
@@ -285,6 +327,7 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
                 j.title = new_title
             raw[MARK] = today.isoformat()
             j.raw = raw
+            mark_done(j, "" if roles else "원문에 항목 없음")     # 값이 없어도 완료 처리(빈칸 유지, 사유 기록)
             if len(roles) == 1:                               # 직무가 하나면 그 내용으로 이 공고의 빈칸을 채운다(이미 있는 값은 그대로)
                 from scripts.image_roles import fill_single
                 fill_single(j, roles[0], today, by="AI 상세 확인")

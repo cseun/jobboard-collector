@@ -158,3 +158,21 @@ def test_new_welfare_categories():
         assert welfare_categories(db, "장기근속자 포상 우수사원포상") == ["장기근속 포상"]
         assert welfare_categories(db, "사내동호회 운영") == ["사내동호회·체육"]
         assert welfare_categories(db, "복지 포인트 지급") == ["복지포인트"]
+
+
+def test_retry_cap_then_done_with_reason():
+    from types import SimpleNamespace
+    from scripts import detail_check as dc
+    j = SimpleNamespace(raw={}, fill_state=None, fill_attempts=None, fill_reason=None)
+    assert dc.is_done(j) is False
+    dc.mark_retry(j, "AI 출력 잘림")
+    assert j.fill_state == "미완료" and j.fill_attempts == 1
+    dc.mark_retry(j, "AI 출력 잘림")
+    assert j.fill_state == "완료" and "재시도 2회" in j.fill_reason
+    assert dc.is_done(j) is True
+
+
+def test_old_rows_use_marker_when_state_is_empty():
+    from types import SimpleNamespace
+    from scripts import detail_check as dc
+    assert dc.is_done(SimpleNamespace(raw={"상세 확인": "2026-11-30"}, fill_state=None)) is True
