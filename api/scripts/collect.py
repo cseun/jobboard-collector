@@ -585,6 +585,19 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
             db.add(rec)
             db.commit()
             run_id = rec.id
+    global PROGRESS_CB
+    if run_id is not None:
+        def _cb(done, total, _rid=run_id):
+            pct = round(done / total * 100) if total else 100
+            try:
+                with SessionLocal() as _db:
+                    _r = _db.get(CollectRun, _rid)
+                    if _r is not None:
+                        _r.status = f"실행 중 · 상세 {done}/{total} ({pct}%)"
+                        _db.commit()
+            except Exception:
+                pass
+        PROGRESS_CB = _cb
     st = {"status": "오류", "blocked": "", "notes": []}
     out: dict = {}
     try:
@@ -616,6 +629,9 @@ def run(keywords: list[str] | None = None, apply: bool = False, details: bool = 
                 r.ai_model, r.ai_settings = ai.get("model"), ai.get("settings")
                 r.input_tokens, r.output_tokens, r.cost_usd = ai.get("tokens_in", 0), ai.get("tokens_out", 0), round(ai.get("cost_usd", 0.0), 4)
                 db.commit()
+
+
+PROGRESS_CB = None   # run()이 설정: (완료 수, 전체 수)를 받아 실행 기록에 진행률을 적는다
 
 
 def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known, max_pages, ai_reader, st, max_career=MAX_CAREER, exclude=None, keep_grad=False, sources=None,
@@ -818,7 +834,10 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
             known_companies = dict(company_row.value or {}) if company_row else {}
             checked_companies = {}
             approved, rejected = [], Counter()
-            for p, d in zip(new, rows):
+            total_detail = len(new)
+            for n_done, (p, d) in enumerate(zip(new, rows), 1):
+                if PROGRESS_CB and (n_done == 1 or n_done % 20 == 0 or n_done == total_detail):
+                    PROGRESS_CB(n_done, total_detail)
                 info = d.get("_detail")
                 csn = p.get("csn")
                 src = p.get("src", "saramin")
