@@ -314,7 +314,7 @@ def run(db, limit: int, apply: bool, reader, today: date | None = None, only_nos
     from app.gaps import is_active
     from scripts.title_judge import tag_relevance
     today = today or date.today()
-    jobs = list(db.execute(select(Job)).scalars())
+    jobs = list(db.execute(select(Job).order_by(Job.id)).scalars())      # 실행마다 같은 순서로 골라 비교가 가능하게
     out = {"mode": "저장함" if apply else "미리보기", "대상": 0, "○": 0, "×": 0, "△ 유지": 0, "잘림": 0, "직무 나눔": 0, "Pool 원본 삭제": 0, "결과": []}
     from scripts.cleanup_excluded import user_text, is_referenced
     user_data = user_text(db) if apply else ""
