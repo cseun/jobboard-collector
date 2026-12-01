@@ -574,3 +574,17 @@ def test_three_year_limit_outside_core_categories_only():
     assert co.skip_reason(p_other)
     assert co.skip_reason(p_core) == ""
     assert co.skip_reason(p_new) == ""
+
+
+def test_ai_read_images_skips_slices_without_text(monkeypatch):
+    """글씨 없는 조각만 있으면 AI를 부르지 않고 '글씨 없음'으로 돌려준다."""
+    import scripts.collect as co
+    import scripts.image_ocr as io_
+    import scripts.test_image_read as tir
+    monkeypatch.setattr(tir, "fetch_image", lambda u: (b"x", "image/png", None))
+    monkeypatch.setattr(tir, "slice_image", lambda d, m, h, o: ([(b"a", "image/png"), (b"b", "image/png")], None))
+    monkeypatch.setattr(io_, "has_text", lambda text: False)
+    called = []
+    monkeypatch.setattr(co.ai_mod, "_call", lambda *a, **k: called.append(1))
+    r = co.ai_read_images(["http://x/a.png"], "k")
+    assert r["data"] is None and r["skipped"] == "글씨 없음" and not called

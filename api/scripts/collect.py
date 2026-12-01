@@ -501,11 +501,16 @@ AI_SETTINGS = {"조각 높이(px)": SLICE_H, "조각 겹침(px)": SLICE_OVERLAP,
 def ai_read_images(urls: list[str], key: str, model: str | None = None, slice_h: int | None = None, overlap: int | None = None, extra: dict | None = None) -> dict:
     """이미지 공고를 조각내어 한 번에 보내고 JSON으로 받습니다(900px 조각 + 150px 겹침, 구역 제목 따라 읽기)."""
     from scripts.test_image_read import PROMPT, estimate_cost, fetch_image, slice_image
-    images = []
+    from scripts.image_ocr import filter_parts
+    parts_all = []
     for u in urls[:6]:
         data, media, _ = fetch_image(u)
         parts, _ = slice_image(data, media, SLICE_H if slice_h is None else slice_h, SLICE_OVERLAP if overlap is None else overlap)
-        images += [{"media_type": m, "data": base64.b64encode(d).decode()} for d, m in parts]
+        parts_all += parts
+    kept = filter_parts(parts_all)                       # 글씨 없는 조각(사진·장식·여백)은 AI에 보내지 않는다
+    if not kept:
+        return {"data": None, "skipped": "글씨 없음", "model": None, "tokens_in": 0, "tokens_out": 0, "images": 0, "cost_usd": 0.0, "truncated": False}
+    images = [{"media_type": m, "data": base64.b64encode(d).decode()} for d, m in kept]
     model = model or AI_MODEL
     msgs = [{"role": "user", "text": PROMPT}]
     if extra is not None:                                # 비교 시험용: 지정한 설정({}이면 모델 기본값) 그대로, 거부되면 오류로 남김
@@ -930,6 +935,8 @@ def _run(keywords, apply, details, ai_images, email, fetch, ref, say, stop_known
                 if r["data"]:
                     d["_ai"] = r
                     ai_done += 1
+                elif r.get("skipped"):
+                    notes.append(f"{p['company']}: 글씨 있는 이미지가 없어 AI를 호출하지 않음")
                 else:
                     notes.append(f"{p['company']}: AI가 JSON으로 답하지 않음")
             except Exception as e:  # 한 건이 실패해도 나머지는 계속
@@ -1193,6 +1200,8 @@ def _ai_backlog(db, fetch, ref, remaining: int, key, email, ai_reader, ai_use: d
             if r["data"]:
                 apply_ai_fields(raw, r["data"], ref)
                 ok += 1
+            elif r.get("skipped"):
+                notes.append(f"{j.company}: (밀린 공고) 글씨 있는 이미지가 없어 AI를 호출하지 않음")
             else:
                 notes.append(f"{j.company}: (밀린 공고) AI가 JSON으로 답하지 않음")
         except Blocked:
