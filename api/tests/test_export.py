@@ -47,3 +47,24 @@ def test_interview_review_unique_per_source_and_id(client):
             db.rollback()
         db.add(InterviewReview(source="jobplanet", source_id="1", company="가나"))
         db.commit()
+
+
+def test_interview_import_requires_token_and_upserts(client, monkeypatch):
+    monkeypatch.setenv("IMPORT_TOKEN", "imp-token")
+    item = {"회사": "(주)펨트론", "결과": "합격", "작성일": "2025.07.25", "직무·기술": "C#, C++",
+            "시기": "2025년 하반기", "경력": "1-3년차", "전반적 평가": "긍정적", "난이도": "보통",
+            "면접 유형": ["직무·인성 면접"], "면접 인원": "지원자 1명", "전형·진행": "1대 다",
+            "질문": ["개발 과정은?"], "TIP": "팁 없음"}
+    body = {"source": "saramin", "filter": "연구개발", "items": [item]}
+    assert client.post("/api/import/interviews", json=body).status_code == 401
+    h = {"X-Import-Token": "imp-token"}
+    r1 = client.post("/api/import/interviews", json=body, headers=h)
+    assert r1.status_code == 200 and r1.json()["새로 저장"] == 1
+    r2 = client.post("/api/import/interviews", json=body, headers=h)
+    assert r2.json()["새로 저장"] == 0 and r2.json()["갱신"] == 1
+    with SessionLocal() as db:
+        from sqlalchemy import func, select
+        from app.models import InterviewReview as IR
+        assert db.scalar(select(func.count()).select_from(IR)) == 1
+        row = db.scalar(select(IR))
+        assert row.result == "합격" and row.questions == ["개발 과정은?"] and "개발 과정은?" in row.raw_text
