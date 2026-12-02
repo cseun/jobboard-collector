@@ -78,7 +78,7 @@ def fetch_company(client: httpx.Client, company: str) -> tuple[list[dict], str]:
     """(후기 목록, 상태). 상태는 'ok' 또는 중단 사유."""
     items: list[dict] = []
     for page in range(1, MAX_PAGES + 1):
-        url = LIST_URL.format(page=page, company=quote(company))
+        url = LIST_URL.format(page=page, company=quote(_core(company)))   # 검색어는 (주) 등을 뺀 이름
         r = client.get(url, headers={"User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9"})
         if r.status_code in (403, 429):
             return items, f"HTTP {r.status_code}로 중단"
