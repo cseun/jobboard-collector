@@ -78,3 +78,19 @@ def test_company_research_import_needs_token_and_email(client, monkeypatch):
     h = {"X-Import-Token": "imp-token"}
     assert client.post("/api/import/company-research", json={"companies": []}, headers=h).status_code == 400
     assert client.post("/api/import/company-research", json=body, headers=h).status_code == 400
+
+
+def test_review_summary_import_merges_once(client, monkeypatch):
+    monkeypatch.setenv("IMPORT_TOKEN", "imp-token")
+    body = {"company": "(주)펨트론", "rows": [{"src": "사람인", "url": "https://www.saramin.co.kr/zf_user/interview-review?company_nm=펨트론&d=2026-12-03",
+                                              "role": "로봇(2026)", "flow": "직무·인성 면접 · PT 면접", "qs": "입사하면 할 일", "tips": "분위기는 유하나 질문은 어려움", "n": 1}]}
+    assert client.post("/api/import/review-summary", json=body).status_code == 401
+    h = {"X-Import-Token": "imp-token"}
+    r1 = client.post("/api/import/review-summary", json=body, headers=h)
+    assert r1.status_code == 200 and r1.json()["새로 반영한 후기"] == 1
+    r2 = client.post("/api/import/review-summary", json=body, headers=h)
+    assert r2.json()["새로 반영한 후기"] == 0
+    with SessionLocal() as db:
+        from app.models import SharedData
+        rows = db.get(SharedData, "interviews").value
+        assert any(r.get("기업") == "(주)펨트론" and "PT 면접" in r.get("전형 흐름", "") for r in rows)

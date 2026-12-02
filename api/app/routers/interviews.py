@@ -130,3 +130,38 @@ def import_company_research(payload: dict = Body(...), x_import_token: str | Non
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"회사 수(계정 전체)": result["companies"], "이번에 갱신": result["updated"], "크기(바이트)": result["bytes"]}
+
+
+@router.post("/review-summary")
+def import_review_summary(payload: dict = Body(...), x_import_token: str | None = Header(default=None)):
+    """PC가 회사별로 정리한 면접 요약을 보드의 공용 면접 요약(interviews)에 덧붙인다.
+    본문: {"company": "회사명", "rows": [{"src": "사람인", "url": "https://...", "role": "직무(연도)", "flow": "전형 흐름", "qs": "나온 질문", "tips": "준비", "n": 후기 수}]}
+    같은 url은 한 번만 반영한다(기존 글은 건드리지 않음)."""
+    from pydantic import ValidationError
+    from ..dates import today_kst
+    from ..models import SharedData
+    from ..reviews import merge_interviews
+    from ..schemas import ReviewRowIn
+    tok = _token()
+    if not tok:
+        raise HTTPException(status_code=404)
+    if not x_import_token or not hmac.compare_digest(x_import_token, tok):
+        raise HTTPException(status_code=401, detail="토큰이 맞지 않습니다")
+    company = _s(payload.get("company"), 100)
+    if not company:
+        raise HTTPException(status_code=400, detail="company가 필요합니다")
+    rows = payload.get("rows")
+    if not isinstance(rows, list) or not rows or len(rows) > 12:
+        raise HTTPException(status_code=400, detail="rows는 1~12건이어야 합니다")
+    try:
+        new = [ReviewRowIn(**r).model_dump() for r in rows if isinstance(r, dict)]
+    except ValidationError as e:
+        raise HTTPException(status_code=400, detail=f"형식 오류: {e.errors()[0].get('loc')}")
+    with SessionLocal() as db:
+        row = db.get(SharedData, "interviews") or SharedData(key="interviews", value=[])
+        db.add(row)
+        merged, n_new = merge_interviews(list(row.value or []), company, new, today_kst())
+        if n_new:
+            row.value = merged
+        db.commit()
+    return {"회사": company, "새로 반영한 후기": n_new, "이미 있던 주소": len(new) - n_new}
