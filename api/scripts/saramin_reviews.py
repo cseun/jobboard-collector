@@ -122,6 +122,7 @@ def save_items(db, company: str, items: list[dict]) -> tuple[int, int]:
             source="saramin", source_id=sid, url=it.get("후기 주소", ""), company=company,
             career=it.get("경력") or None, posted_at=posted, result=it.get("결과") or None,
             difficulty=it.get("난이도") or None, questions=qs, raw_text=raw, summary=None,
+            job_category=(it.get("직무·기술") or None),   # 카드의 직무 값을 그대로 쓴다 (AI 없음)
             extra={k: v for k, v in it.items() if k not in ("회사", "결과", "작성일", "후기 주소", "면접 질문")},
         ))
         new += 1
