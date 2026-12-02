@@ -53,11 +53,11 @@ def parse_card(card, company: str, url: str) -> dict:
         "후기 주소": url,
     }
     for dl in card.select("dl.review"):
-        k, v = _txt(dl.select_one("dt")), _txt(dl.select_one("dd"))
+        k, v = re.sub(r"\s+", " ", _txt(dl.select_one("dt"))).strip(), _txt(dl.select_one("dd"))
         if k:
             item[k] = v
     for view in card.select("div.info_view"):
-        label = _txt(view.select_one("strong.tit_view"))
+        label = re.sub(r"\s+", " ", _txt(view.select_one("strong.tit_view"))).strip()
         if not label:
             continue
         if label in ("면접 유형", "면접 질문"):
