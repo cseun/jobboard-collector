@@ -76,7 +76,7 @@ docker compose exec -T api python -m scripts.import_company_research --email 내
 ## 사람인 면접후기 (PC 예약, 연구개발·IT 직무, 최대 100건)
 
 > 목록 페이지의 카드에 필요한 내용이 모두 있어서, 카드를 읽기만 하면 됩니다. 상세 페이지는 열지 않습니다.
-> 저장은 `~/company_research/saramin_interviews.json`에 하고, 서버 가져오기는 별도 통로가 필요합니다(아래 "남은 작업").
+> 저장은 `~/company_research/saramin_interviews.json`에 하고, 마지막 단계에서 서버 가져오기 API로 올립니다.
 
 ### 예약 프롬프트 (초안)
 
@@ -85,7 +85,7 @@ docker compose exec -T api python -m scripts.import_company_research --email 내
 
 0) Claude in Chrome 도구를 불러오고 새 탭을 연다. https://www.saramin.co.kr/zf_user/interview-review 를 연다. 로그인 팝업이 떠도 닫고 목록을 그대로 읽는다. 비밀번호는 절대 입력하지 않는다.
 1) 직무 필터에서 "연구개발" 또는 "IT"(개발·IT 계열)를 선택하고, 정렬은 최신순(orderby=registration)으로 둔다. 필터 값이 안 보이면 "필터를 찾지 못함"이라고 보고하고 중단한다.
-2) 페이지를 1페이지부터 넘기며 카드(.box_review)를 읽는다. 한 페이지에 보이는 만큼 읽고, 누적 100건에 닿으면 멈춘다. 페이지 사이 4~6초 쉰다. 403·429나 로그인 화면이 전체를 덮으면 그 자리에서 중단하고 이유를 보고한다.
+2) 페이지를 1페이지부터 넘기며 카드(.box_review)를 읽는다. 누적 100건에 닿으면 멈춘다. 페이지 사이 4~6초 쉰다. 403·429나 로그인 화면이 전체를 덮으면 그 자리에서 중단하고 이유를 보고한다.
 3) 카드마다 아래 항목을 읽는다.
    - 회사명(txt_company), 결과 배지(합격·불합격 등), 작성일(txt_date)
    - 직무·기술(info_interview 첫 항목), 시기(두 번째), 경력(세 번째)
@@ -94,14 +94,19 @@ docker compose exec -T api python -m scripts.import_company_research --email 내
    - 면접 질문(목록, 원문 그대로)
    - TIP 및 특이사항(본문)
    카드에 없는 항목(평점 수치, 추천·공감 수)은 "없음"이라고 적는다. 추측하지 않는다.
-4) 결과를 ~/company_research/saramin_interviews.json 에 저장한다. 형식:
+4) 결과를 ~/company_research/saramin_interviews.json 에 저장한다(Windows에서는 $HOME\company_research\saramin_interviews.json). 형식:
    {"source": "saramin", "filter": "직무 필터 값", "collected_at_kst": "오늘 날짜",
     "items": [{"회사": "", "결과": "", "작성일": "", "직무·기술": "", "시기": "", "경력": "",
               "전반적 평가": "", "난이도": "", "면접 유형": [], "면접 인원": "", "전형·진행": "",
               "질문": [], "TIP": "", "카드 순서": 1}]}
    - 같은 회사·작성일·질문이 겹치는 카드는 한 번만 넣는다.
-5) 읽기 전용이다. 좋아요·댓글·신고·가입 등 아무것도 누르지 않는다. 파일 저장 말고 다른 곳으로 보내지 않는다.
-6) 마지막에 보고: 읽은 페이지 수, 저장한 건수, 결과별 건수(합격·불합격·기타), 중단 이유.
+   - items는 1~100건이어야 한다. 0건이면 업로드하지 않고 "수집 0건"이라고 보고한다.
+5) 업로드: PowerShell에서 아래 명령을 실행한다. 토큰은 환경 변수 IMPORT_TOKEN에서만 읽고, 채팅이나 파일에 적지 않는다.
+   $body = Get-Content -Raw -Encoding UTF8 "$HOME\company_research\saramin_interviews.json"
+   Invoke-RestMethod -Uri "https://129.225.169.60.sslip.io/api/import/interviews" -Method Post -Headers @{ "X-Import-Token" = $env:IMPORT_TOKEN } -ContentType "application/json; charset=utf-8" -Body $body
+   응답의 "새로 저장"과 "갱신" 건수를 기록한다. 401이면 토큰 오류로 보고하고 끝낸다.
+6) 읽기 전용이다. 좋아요·댓글·신고·가입 등 아무것도 누르지 않는다. 업로드 주소 말고 다른 곳으로 데이터를 보내지 않는다.
+7) 마지막에 보고: 읽은 페이지 수, 저장한 건수, 결과별 건수(합격·불합격·기타), 업로드 결과(새로 저장·갱신 건수), 중단 이유.
 ```
 
 ### 유의
@@ -111,4 +116,5 @@ docker compose exec -T api python -m scripts.import_company_research --email 내
 
 ### 남은 작업
 
-- 서버에 `interview_reviews` 테이블은 이미 만들었습니다. 하지만 PC가 저장한 JSON을 이 테이블에 넣는 통로(가져오기 API 또는 스크립트)는 아직 없습니다. 이 통로를 만들면 원문 저장과 중복 방지가 함께 됩니다.
+- 업로드 통로(`/api/import/interviews`)는 완성되었습니다. 서버 토큰 설정과 PC 환경 변수 `IMPORT_TOKEN`만 맞으면 됩니다.
+- 모의 면접 탭에서 이 데이터를 보여 주는 화면은 아직 없습니다.
