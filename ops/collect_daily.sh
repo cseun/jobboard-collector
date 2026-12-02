@@ -3,6 +3,7 @@
 # - 이미 돌고 있으면 겹쳐 실행하지 않음(flock) · 최대 2시간 · 로그는 ~/jobboard-collect.log (오래된 줄은 자동 정리)
 # - 수집이 끝나면 이어서 ① 회사 정보(scripts.enrich_companies, COMPANY_MAX·기본 40) ② 마감 갱신(scripts.refresh_status, REFRESH_MAX·기본 100) ③ 빈칸 채우기(FILL_MAX·기본 10) ④ 지원 준비 요청 처리(PREP_MAX·기본 3). 각각 0이면 건너뜀. 회사 정보 단계는 번호 찾기(FIND_MAX·기본 30)·뉴스(NEWS_MAX·기본 30)도 함께 함
 # - 회사 정보 정리(회사명 통일 → 회사 정보 공유 → 회사 설명 정리, AI 호출 없음)
+# - 사람인 면접후기 목록 수집(SARAMIN_MAX·기본 10, AI 없음, 저장만)
 # - 상세 확인(DETAIL_CHECK_MAX·기본 100): 직무 분할·대상·팀원·관련도를 한 번에 → 오늘 수집분 빈칸 채우기(FILL_NEW_MAX·기본 100, 0이면 끔) → 이후 기존 적체분 빈칸 채우기(FILL_MAX·기본 10)
 # - 환경변수로 바꾸기: COLLECT_ARGS="--apply --details --ai-images 20"  COLLECT_SOURCE="saramin,jobkorea"(기본. 원티드는 서버 IP를 막아서(403) 내 PC Chrome 예약으로 받음 → docs/LOCAL_WANTED_COLLECTION.md)  COLLECT_EMAIL=내@메일
 set -u
@@ -65,6 +66,11 @@ if ! flock -n 9; then echo "[$(date '+%F %T')] 이미 실행 중이라 건너뜀
     else
       echo "백업 실패: 중복 정리를 하지 않음"
     fi
+  fi
+  if [ "${SARAMIN_MAX:-10}" != "0" ]; then
+    # 사람인 면접후기 목록 수집(서버, AI 없음). 처리한 회사는 saramin_state.json에 기록되어 다음 실행에서 건너뜀
+    echo "--- 사람인 면접후기 수집(최대 ${SARAMIN_MAX:-10}곳) ---"
+    timeout 3600 docker compose exec -T api python -m scripts.saramin_reviews --count "${SARAMIN_MAX:-10}" --apply
   fi
   docker compose exec -T api python -m scripts.collect --report 2
 } >> "$LOG" 2>&1
