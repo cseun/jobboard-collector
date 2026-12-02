@@ -22,14 +22,29 @@
 <p>DB는 보안상 인터넷에 공개하지 않는 것이 기본입니다. 공개하면 누구나 접속을 시도할 수 있고, 비밀번호가 약하면 데이터가 유출될 수 있습니다.</p>
 <p>그래서 DB는 서버 안에서만 접근하게 두고, 필요할 때만 <strong>SSH 터널</strong>로 들어갑니다. 왜 SSH인가 하면, 이미 서버에 키로 안전하게 들어가는 길이 있기 때문입니다. 그 길을 빌려서 DB까지 이어 주면, DB 포트를 따로 열지 않아도 됩니다.</p>
 <h2>2. 연결 구조</h2>
-<pre><code>[DataGrip (내 PC)]
-      │  localhost:&lt;로컬_포트&gt;
-      ▼
-[SSH 터널 (내 PC → 서버)]
-      │  &lt;DB_컨테이너_IP&gt;:5432
-      ▼
-[Postgres 컨테이너 (서버 Docker 네트워크)]
-</code></pre>
+<div class="flow-wrap">
+<style>
+.flow-wrap{margin:1.2em 0;font-family:-apple-system,'Malgun Gothic',sans-serif}
+.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;justify-content:center}
+.flow-box{flex:1 1 150px;max-width:220px;border:2px solid #4a7bd0;border-radius:10px;padding:12px 10px;text-align:center;background:#f5f8ff}
+.flow-box b{display:block;font-size:1em;color:#1f4f9e;margin-bottom:4px}
+.flow-box span{display:block;font-size:.82em;color:#444}
+.flow-arrow{flex:0 0 60px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#4a7bd0;font-size:.8em}
+.flow-arrow i{font-style:normal;font-size:1.6em;line-height:1}
+.flow-box.db{border-color:#2e7d4f;background:#f2fbf5}
+.flow-box.db b{color:#1e5e39}
+.flow-box.tunnel{border-style:dashed}
+@media (max-width:600px){.flow-arrow{flex:0 0 100%;transform:rotate(90deg);height:40px}}
+</style>
+<div class="flow">
+  <div class="flow-box"><b>DataGrip</b><span>내 PC</span><span>localhost:로컬_포트</span></div>
+  <div class="flow-arrow"><span>접속</span><i>→</i></div>
+  <div class="flow-box tunnel"><b>SSH 터널</b><span>내 PC → 서버</span><span>(키 인증)</span></div>
+  <div class="flow-arrow"><span>전달</span><i>→</i></div>
+  <div class="flow-box db"><b>Postgres</b><span>서버 Docker 안</span><span>DB_컨테이너_IP:5432</span></div>
+</div>
+<p style="text-align:center;font-size:.85em;color:#666;margin-top:.5em">그림 1. DataGrip이 SSH 터널을 거쳐 서버 안의 DB에 접속하는 구조</p>
+</div>
 <ul>
 <li>DataGrip은 내 PC의 <code>localhost</code>에 접속합니다. 서버 주소를 모르고도 됩니다.</li>
 <li>SSH 터널이 그 요청을 서버로 전달합니다.</li>
