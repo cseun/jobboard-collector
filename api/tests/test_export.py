@@ -68,3 +68,12 @@ def test_interview_import_requires_token_and_upserts(client, monkeypatch):
         assert db.scalar(select(func.count()).select_from(IR)) == 1
         row = db.scalar(select(IR))
         assert row.result == "합격" and row.questions == ["개발 과정은?"] and "개발 과정은?" in row.raw_text
+
+
+def test_company_research_import_needs_token_and_email(client, monkeypatch):
+    monkeypatch.setenv("IMPORT_TOKEN", "imp-token")
+    body = {"email": "nobody@example.com", "companies": [{"board_company": "가나로봇", "잡플래닛": {"총점": "4.1"}}]}
+    assert client.post("/api/import/company-research", json=body).status_code == 401
+    h = {"X-Import-Token": "imp-token"}
+    assert client.post("/api/import/company-research", json={"companies": []}, headers=h).status_code == 400
+    assert client.post("/api/import/company-research", json=body, headers=h).status_code == 400

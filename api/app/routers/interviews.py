@@ -108,3 +108,25 @@ def import_interviews(payload: dict = Body(...), x_import_token: str | None = He
                 updated += 1
         db.commit()
     return {"받은 건수": len(items), "새로 저장": created, "갱신": updated, "건너뜀": skipped}
+
+
+@router.post("/company-research")
+def import_company_research(payload: dict = Body(...), x_import_token: str | None = Header(default=None)):
+    """내 PC가 읽은 회사 정보(잡플래닛·캐치·잡코리아·원티드)를 내 계정 문서(companyResearch)에 합친다.
+    본문: {"email": "계정 이메일", "checked_at_kst": "...", "companies": [{"board_company": "...", ...}]}
+    같은 board_company는 새 내용으로 바뀐다. 기존 다른 회사는 그대로 둔다."""
+    tok = _token()
+    if not tok:
+        raise HTTPException(status_code=404)
+    if not x_import_token or not hmac.compare_digest(x_import_token, tok):
+        raise HTTPException(status_code=401, detail="토큰이 맞지 않습니다")
+    email = _s(payload.get("email"), 200)
+    if not email:
+        raise HTTPException(status_code=400, detail="email이 필요합니다")
+    from scripts.import_company_research import apply_payload
+    try:
+        result = apply_payload({"checked_at_kst": payload.get("checked_at_kst"), "companies": payload.get("companies")},
+                               email, apply=True)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"회사 수(계정 전체)": result["companies"], "이번에 갱신": result["updated"], "크기(바이트)": result["bytes"]}

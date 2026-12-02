@@ -17,7 +17,10 @@ from app.models import Document, User, utcnow
 
 
 def import_research(path: Path, email: str, apply: bool = False) -> dict:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    return apply_payload(json.loads(path.read_text(encoding="utf-8")), email, apply)
+
+
+def apply_payload(payload: dict, email: str, apply: bool = False) -> dict:
     companies = payload.get("companies")
     if not isinstance(companies, list) or not companies:
         raise ValueError("companies must be a nonempty list")
