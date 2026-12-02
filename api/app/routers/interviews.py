@@ -47,7 +47,7 @@ def _key(it: dict) -> str:
 
 
 def _fields(it: dict, source: str) -> dict:
-    questions = [_s(q, 300) for q in (it.get("질문") or []) if _s(q, 300)][:30]
+    questions = [_s(q, 1000) for q in (it.get("질문") or []) if _s(q, 1000)][:100]
     tip = _s(it.get("TIP"), 1000)
     evaluation = _s(it.get("전반적 평가"), 100)
     difficulty = _s(it.get("난이도"), 20)
