@@ -1,0 +1,224 @@
+<div class="guide">
+<style>
+.guide{font-family:-apple-system,'Malgun Gothic',sans-serif;line-height:1.7;color:#222}
+.guide h1{font-size:1.6em;border-bottom:2px solid #333;padding-bottom:.3em}
+.guide h2{font-size:1.25em;margin-top:1.6em;border-left:4px solid #4a7bd0;padding-left:.5em}
+.guide h3{font-size:1.05em;margin-top:1.2em}
+.guide table{border-collapse:collapse;width:100%;margin:.8em 0;font-size:.95em}
+.guide th,.guide td{border:1px solid #ccc;padding:6px 8px;vertical-align:top}
+.guide th{background:#f2f5fa}
+.guide pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow-x:auto;font-size:.9em}
+.guide code{font-family:Consolas,monospace;background:#f1f1f1;padding:1px 4px;border-radius:3px}
+.guide pre code{background:none;padding:0}
+.guide blockquote{border-left:3px solid #bbb;margin:.8em 0;padding:.2em 1em;color:#555;background:#fafafa}
+</style>
+<h1>Docker 안의 Postgres를 DataGrip으로 보기 (SSH 터널)</h1>
+<blockquote>
+<p>블로그 붙여넣기용: 다이어그램은 코드 블록으로 바꿨습니다.</p>
+<p>대상: 서버의 Docker 컨테이너에 들어 있는 Postgres DB를 PC의 DataGrip으로 보고 싶을 때.
+이 글의 <code>&lt;서버_주소&gt;</code>, <code>&lt;키_파일&gt;</code>, <code>&lt;DB_컨테이너_IP&gt;</code> 같은 자리 표시는 본인 환경의 값으로 바꾸세요. 비밀번호와 키 파일 내용은 글이나 저장소에 적지 않습니다.</p>
+</blockquote>
+<h2>1. 배경: 왜 DB를 직접 열지 않나</h2>
+<p>DB는 보안상 인터넷에 공개하지 않는 것이 기본입니다. 공개하면 누구나 접속을 시도할 수 있고, 비밀번호가 약하면 데이터가 유출될 수 있습니다.</p>
+<p>그래서 DB는 서버 안에서만 접근하게 두고, 필요할 때만 <strong>SSH 터널</strong>로 들어갑니다. 왜 SSH인가 하면, 이미 서버에 키로 안전하게 들어가는 길이 있기 때문입니다. 그 길을 빌려서 DB까지 이어 주면, DB 포트를 따로 열지 않아도 됩니다.</p>
+<h2>2. 연결 구조</h2>
+<pre><code>[DataGrip (내 PC)]
+      │  localhost:&lt;로컬_포트&gt;
+      ▼
+[SSH 터널 (내 PC → 서버)]
+      │  &lt;DB_컨테이너_IP&gt;:5432
+      ▼
+[Postgres 컨테이너 (서버 Docker 네트워크)]
+</code></pre>
+<ul>
+<li>DataGrip은 내 PC의 <code>localhost</code>에 접속합니다. 서버 주소를 모르고도 됩니다.</li>
+<li>SSH 터널이 그 요청을 서버로 전달합니다.</li>
+<li>서버는 Docker 내부 네트워크에서 DB 컨테이너로 넘깁니다.</li>
+</ul>
+<p><strong>왜 이렇게 나누나</strong>: 각 단계가 자기 역할만 하면, 한 곳이 바뀌어도 나머지는 그대로 쓸 수 있습니다. 예를 들어 DB 컨테이너 주소가 바뀌어도 DataGrip은 <code>localhost</code>만 보면 됩니다.</p>
+<h2>3. 준비</h2>
+<ul>
+<li>서버에 SSH로 접속할 수 있어야 합니다.</li>
+<li>키 파일은 본인만 읽을 수 있게 권한을 제한합니다. 왜냐하면 키가 남에게 넘어가면 서버에 들어갈 수 있기 때문입니다.</li>
+<li>서버에 VPN이나 가상 사설망(예: Tailscale)을 쓴다면 PC에서도 켜 두어야 합니다. 서버 주소가 사설 주소라서, 연결 자체가 안 되기 때문입니다.</li>
+<li>DB 컨테이너의 내부 IP를 확인합니다. 왜냐하면 터널이 가리킬 목적지가 이 주소이기 때문입니다.</li>
+</ul>
+<p>서버에서 실행:</p>
+<pre><code class="language-bash">sudo docker inspect &lt;DB_컨테이너_이름&gt; --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
+</code></pre>
+<p><strong>왜 컨테이너 이름이 필요한가</strong>: <code>docker compose</code>로 띄운 컨테이너는 보통 <code>프로젝트이름-db-1</code>처럼 정해진 이름이 있습니다. <code>docker ps</code>로 정확한 이름을 확인해도 됩니다.</p>
+<h2>4. 명령으로 터널 열기 (PowerShell)</h2>
+<pre><code class="language-powershell">ssh -i &quot;&lt;키_파일&gt;&quot; -N -L &lt;로컬_포트&gt;:&lt;DB_컨테이너_IP&gt;:5432 &lt;사용자&gt;@&lt;서버_주소&gt;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>옵션</th>
+<th>뜻</th>
+<th>왜 필요한가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i</code></td>
+<td>사용할 키 파일</td>
+<td>비밀번호 없이 키로 인증하기 위해</td>
+</tr>
+<tr>
+<td><code>-N</code></td>
+<td>명령을 실행하지 않고 연결만 유지</td>
+<td>터널만 필요하고 서버에서 할 일이 없기 때문</td>
+</tr>
+<tr>
+<td><code>-L 로컬:목적지</code></td>
+<td>내 PC의 포트를 서버 안 주소로 전달</td>
+<td>DataGrip이 보는 포트와 DB 주소를 이어 주기 위해</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>-N</code>을 쓰면 아무 출력이 없습니다. 이것이 정상입니다.</li>
+<li>이 창을 닫으면 터널도 닫힙니다.</li>
+</ul>
+<p>터널이 열렸는지 확인:</p>
+<pre><code class="language-powershell">Test-NetConnection localhost -Port &lt;로컬_포트&gt;
+</code></pre>
+<p><code>TcpTestSucceeded : True</code>가 나오면 터널이 열린 것입니다.</p>
+<h2>5. DataGrip 설정</h2>
+<h3>방법 A: 명령으로 연 터널에 연결</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>드라이버</td>
+<td>PostgreSQL</td>
+<td>DB 종류</td>
+</tr>
+<tr>
+<td>호스트</td>
+<td><code>localhost</code></td>
+<td>터널이 내 PC에서 여는 포트이기 때문</td>
+</tr>
+<tr>
+<td>포트</td>
+<td><code>&lt;로컬_포트&gt;</code></td>
+<td>터널에서 정한 포트와 같아야 함</td>
+</tr>
+<tr>
+<td>데이터베이스</td>
+<td>서버 <code>.env</code>의 <code>POSTGRES_DB</code></td>
+<td>어떤 DB를 볼지 정하기 위해</td>
+</tr>
+<tr>
+<td>사용자</td>
+<td>서버 <code>.env</code>의 <code>POSTGRES_USER</code></td>
+<td>DB 로그인 계정</td>
+</tr>
+<tr>
+<td>비밀번호</td>
+<td>서버 <code>.env</code>의 <code>POSTGRES_PASSWORD</code></td>
+<td>DB 로그인 비밀번호</td>
+</tr>
+</tbody>
+</table>
+<p>서버에서 <code>.env</code> 값 확인 (화면에 비밀번호가 나오니 주변에 보이지 않게 하세요):</p>
+<pre><code class="language-bash">grep -E '^POSTGRES_(DB|USER|PASSWORD)=' ~/&lt;프로젝트_폴더&gt;/.env
+</code></pre>
+<h3>방법 B: DataGrip이 터널을 대신 열기 (권장)</h3>
+<p>매번 PowerShell 창을 띄우지 않도록, DataGrip의 <strong>SSH/SSL</strong> 탭에 터널을 저장합니다.</p>
+<table>
+<thead>
+<tr>
+<th>탭</th>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH/SSL</td>
+<td>SSH 터널 사용</td>
+<td>켜기</td>
+</tr>
+<tr>
+<td>SSH/SSL</td>
+<td>호스트</td>
+<td><code>&lt;서버_주소&gt;</code></td>
+</tr>
+<tr>
+<td>SSH/SSL</td>
+<td>사용자</td>
+<td><code>&lt;사용자&gt;</code></td>
+</tr>
+<tr>
+<td>SSH/SSL</td>
+<td>인증</td>
+<td>키 파일 지정 (<code>&lt;키_파일&gt;</code>)</td>
+</tr>
+<tr>
+<td>일반</td>
+<td>호스트</td>
+<td><code>&lt;DB_컨테이너_IP&gt;</code></td>
+</tr>
+<tr>
+<td>일반</td>
+<td>포트</td>
+<td><code>5432</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>왜 방법 B에서는 호스트가 다른가</strong>: 이 방식은 DataGrip이 SSH 터널을 직접 열고, 터널이 서버 안의 DB 주소로 바로 이어집니다. 그래서 <code>localhost</code>가 아니라 DB 컨테이너 IP를 씁니다.</p>
+<p>저장한 뒤에는 DataGrip에서 연결 버튼만 누르면 됩니다. 연결할 때 터널이 자동으로 열리고, 끊을 때 닫힙니다.</p>
+<h2>6. 자주 나는 문제</h2>
+<table>
+<thead>
+<tr>
+<th>증상</th>
+<th>원인</th>
+<th>해결</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>연결 테스트 실패</td>
+<td>터널이 안 열렸거나, DB 컨테이너 IP가 바뀜</td>
+<td>IP를 다시 확인하고, 터널 창이 열려 있는지 확인</td>
+</tr>
+<tr>
+<td><code>Permission denied</code></td>
+<td>키 파일이 틀렸거나 권한이 너무 넓음</td>
+<td>키 파일 권한을 본인만 읽도록 제한</td>
+</tr>
+<tr>
+<td>서버 주소에 연결 안 됨</td>
+<td>VPN이나 사설망이 꺼져 있음</td>
+<td>PC에서 사설망 연결을 켬</td>
+</tr>
+<tr>
+<td>명령으로는 되는데 DataGrip만 실패</td>
+<td>호스트, 포트, 비밀번호 중 하나가 틀림</td>
+<td>방법 A와 B의 호스트 값을 구분해서 다시 입력</td>
+</tr>
+<tr>
+<td>서버 재시작 후 갑자기 안 됨</td>
+<td>DB 컨테이너 IP가 바뀜</td>
+<td>3번 항목에서 IP를 다시 확인</td>
+</tr>
+</tbody>
+</table>
+<h2>7. 보안 팁</h2>
+<ul>
+<li><strong>DB 포트를 인터넷에 직접 열지 않습니다.</strong> 왜냐하면 공개된 DB 포트는 무차별 접속 시도의 대상이 되기 때문입니다.</li>
+<li><strong>키 파일과 비밀번호는 글, 채팅, 저장소에 올리지 않습니다.</strong> 한 번 올라간 값은 복사되어 되돌릴 수 없습니다.</li>
+<li><strong>작업이 끝나면 터널을 닫습니다.</strong> 열어 둔 터널은 잊힌 접속 통로가 될 수 있습니다.</li>
+<li><strong>DB 컨테이너 IP도 공개하지 않습니다.</strong> 내부 구조를 알려 주는 정보이기 때문입니다.</li>
+</ul>
+<h2>8. 더 나은 방법 (참고)</h2>
+<p>서버 Docker 설정에서 DB 포트를 <code>127.0.0.1:&lt;포트&gt;:5432</code>로만 열면, 서버 안에서만 접근되고 컨테이너 IP가 바뀌어도 터널 목적지는 <code>localhost</code>로 고정됩니다. 외부에는 여전히 공개되지 않아서 보안은 그대로이고, 설정은 단순해집니다.</p>
+</div>
