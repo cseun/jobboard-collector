@@ -134,10 +134,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="사람인 면접후기 목록 수집(서버)")
     ap.add_argument("--count", type=int, default=1, help="이번에 처리할 회사 수")
     ap.add_argument("--apply", action="store_true", help="실제로 저장 (없으면 미리보기)")
+    ap.add_argument("--company", action="append", help="이 회사만 처리 (여러 번 줄 수 있음). 지정하면 처리 기록을 무시")
     a = ap.parse_args(argv)
     done = set(json.loads(STATE.read_text(encoding="utf-8")).get("done", [])) if STATE.exists() else set()
     with SessionLocal() as db:
-        names = targets(db, a.count, done)
+        names = a.company if a.company else targets(db, a.count, done)
         if not names:
             print("처리할 새 회사가 없습니다.")
             return 0
