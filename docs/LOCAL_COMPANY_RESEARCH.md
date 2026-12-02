@@ -118,3 +118,41 @@ docker compose exec -T api python -m scripts.import_company_research --email 내
 
 - 업로드 통로(`/api/import/interviews`)는 완성되었습니다. 서버 토큰 설정과 PC 환경 변수 `IMPORT_TOKEN`만 맞으면 됩니다.
 - 모의 면접 탭에서 이 데이터를 보여 주는 화면은 아직 없습니다.
+
+## 업로드 (잡코리아·잡플래닛·캐치, 모두 PC 예약으로 처리)
+
+서버 수동 복사 대신, 예약의 마지막 단계에서 토큰 API로 올립니다. 토큰은 PC 환경 변수에서만 읽습니다.
+
+| 무엇 | 저장 파일 | 올리는 주소 | 설정 |
+|---|---|---|---|
+| 회사 정보 (잡플래닛·캐치·잡코리아·원티드 회사 페이지) | `~/company_research/companies.json` | `POST /api/import/company-research` | `IMPORT_TOKEN`, `BOARD_EMAIL` |
+| 면접 후기 (사람인·잡플래닛·캐치·잡코리아) | 출처별 `~/company_research/<출처>_interviews.json` | `POST /api/import/interviews` | `IMPORT_TOKEN` |
+
+### 회사 정보 파일 형식
+
+```json
+{"checked_at_kst": "오늘 날짜", "companies": [{"board_company": "보드 회사명", "잡플래닛": {}, "캐치": {}, "잡코리아": {}, "원티드": {}}]}
+```
+
+`board_company`는 필수입니다. 같은 회사를 다시 올리면 그 회사만 새 내용으로 바뀝니다.
+
+### 업로드 명령 (PowerShell)
+
+```powershell
+# 회사 정보 (계정 이메일은 환경 변수 BOARD_EMAIL)
+$body = @{ email = $env:BOARD_EMAIL } + (Get-Content -Raw -Encoding UTF8 "$HOME\company_research\companies.json" | ConvertFrom-Json -AsHashtable)
+Invoke-RestMethod -Uri "https://129.225.169.60.sslip.io/api/import/company-research" -Method Post -Headers @{ "X-Import-Token" = $env:IMPORT_TOKEN } -ContentType "application/json; charset=utf-8" -Body ($body | ConvertTo-Json -Depth 20)
+
+# 면접 후기 (출처마다 파일을 따로 올림. 파일의 "source" 값을 맞춤: saramin, jobplanet, catch, jobkorea)
+$body = Get-Content -Raw -Encoding UTF8 "$HOME\company_research\jobplanet_interviews.json"
+Invoke-RestMethod -Uri "https://129.225.169.60.sslip.io/api/import/interviews" -Method Post -Headers @{ "X-Import-Token" = $env:IMPORT_TOKEN } -ContentType "application/json; charset=utf-8" -Body $body
+```
+
+면접 후기는 한 번에 100건까지입니다. 100건을 넘으면 나눠서 올립니다.
+
+### 예약 프롬프트에 넣을 단계 (요지)
+
+- 각 사이트를 읽고, 회사 정보는 `companies.json`, 면접 후기는 출처별 JSON으로 저장한다.
+- 저장이 끝나면 위 PowerShell 명령으로 올린다. 응답의 건수를 보고한다.
+- 401이면 토큰 오류로 보고하고 끝낸다. 올릴 것이 없으면 "0건"이라고 보고하고 올리지 않는다.
+- 토큰과 계정 이메일은 채팅이나 파일에 적지 않는다.
