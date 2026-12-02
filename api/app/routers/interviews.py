@@ -69,7 +69,7 @@ def _fields(it: dict, source: str) -> dict:
         "difficulty": difficulty or None,
         "questions": questions,
         "raw_text": "\n".join(raw_lines),
-        "summary": " · ".join(x for x in [evaluation, difficulty, result] if x) or None,
+        "summary": _s(it.get("요약"), 500) or (" · ".join(x for x in [evaluation, difficulty, result] if x) or None),
         "extra": {"시기": _s(it.get("시기"), 50), "면접 유형": (it.get("면접 유형") or [])[:10],
                   "면접 인원": _s(it.get("면접 인원"), 200), "TIP": tip, "직무·기술": _s(it.get("직무·기술"), 300),
                   "전형·진행": _s(it.get("전형·진행"), 2000), "수집 필터": _s(it.get("수집 필터"), 100)},
